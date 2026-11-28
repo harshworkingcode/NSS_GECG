@@ -1,0 +1,127 @@
+# Security Summary
+
+**Reviewed Files**: 22
+**Issues Resolved**: 7
+
+### Issues Resolved
+| Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
+|---|---|---|---|---|---|---|
+| Hidden Team Email Leakage | `src/components/admin/AdminCmsCommsPanels.tsx` | 649 | When an administrator unchecked "Show Email Publicly", the saved `teamMembers` document still wrote the email address into a publicly readable directory collection. | Medium | Fixed | Cleared `email` whenever `showEmailPublicly` is `false` in `AdminTeamPanel` and enforced `data.showEmailPublicly == true \|\| !('email' in data) \|\| data.email == ''` in `firestore.rules`. |
+| Unthrottled Public Submissions & Lookups | `src/firebase/services.ts` | 66 | Public volunteer applications, blood donor pledges, contact messages, tracker lookups, and certificate lookups went directly to Firestore without server-side rate limiting or automated spam filtering. | High | Fixed | Added `POST /api/security/check-submission` in `server.ts` with sliding-window IP rate limits, honeypot inspection, and dwell-time verification across all 5 public endpoints plus hidden honeypot fields on all 3 public forms. |
+| Unrestricted Bulk PII Exports | `src/components/admin/AdminVolunteersCertificatesPanels.tsx` | 186 | All unit staff roles (including `programme_officer`) could export bulk CSV spreadsheets containing student registration numbers, mobile numbers, emails, and donor contact records. | High | Fixed | Added `canExportSensitiveData(role)` to restrict bulk volunteer PII CSV, blood donor CSV, and participant email column exports strictly to `admin` and `super_admin` roles. |
+| Unverified Email & Idle Sessions | `src/firebase/AuthContext.tsx` | 106 | Protected portals did not automatically enforce `emailVerified` or expire idle signed-in sessions after inactivity. | Medium | Fixed | Added an `emailVerified` gate that immediately signs out unverified accounts and introduced a 30-minute inactivity timeout that clears cached portal session data cleanly. |
+| Missing Storage Security Rules | `storage.rules` | 1 | No Firebase Storage rules file existed to restrict uploaded volunteer documents, avatars, or internal administrative templates. | High | Fixed | Authored `storage.rules` with default-deny fallback, verified-email owner confinement for `/volunteers/{uid}`, public read-only approved assets, size caps, and strict MIME allowlists. |
+| Super Admin Account Protection & URL Rules | `firestore.rules` | 502 | Unit admins could update `super_admin` user account documents, and URL/email checks inside rules were permissive strings rather than format-checked patterns. | Medium | Fixed | Blocked non-super-admins from updating existing `super_admin` records and added `isValidEmail()` plus `isSafeHttpOrRelativeUrl()` validation inside `firestore.rules` (deployed cleanly). |
+| Missing Portal Error Catch & Profile URL Check | `src/pages/VolunteerPortalPage.tsx` | 133 | Volunteer profile saves, event registrations, and notification reads lacked inline field validation and surfaced errors inconsistently. | Low | Fixed | Added `validateVolunteerProfileUpdate()` field validation (rejecting invalid phone numbers and non-HTTP/HTTPS URLs) and wrapped every portal async handler in accessible `try/catch` error alerts. |
+
+### Safeguards Verified
+| Area | File | How It's Protected |
+|---|---|---|
+| Privacy & Terms Rendering | `src/pages/LegalPages.tsx` | Renders CMS-editable bilingual policies paragraph-by-paragraph via `parsePolicyParagraphs()` with plain React text nodes and no raw HTML injection. |
+| Spreadsheet Export Safety | `src/utils/validation.ts` | Escapes leading formula triggers (`=`, `+`, `-`, `@`, tab, CR) in `sanitizeCsvCell()` across all staff CSV exports. |
+| Zero Hardcoded Secrets | `src/firebase/config.ts` | Loads Firebase client configuration from `firebase-applet-config.json` and Google Maps credentials via environment/Cloud configuration; zero private credentials exist in client source. |
+| Certificate Verification Privacy | `src/utils/validation.ts` | `toPublicCertificateVerification()` omits private Firebase UIDs, internal volunteer IDs, phone numbers, and emails from `certificateVerifications`. |
+| Security HTTP Headers | `server.ts` | Sets `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Cross-Origin-Opener-Policy: same-origin-allow-popups` while preserving AI Studio iframe compatibility. |
+| Transitive Dependency Audit | `package.json` | Audited lockfile dependencies (`bun audit`); 2 advisories exist solely inside `@grpc/grpc-js` (Node gRPC transport transitive under `firebase`, unused by browser web SDK transport). |
+
+---
+
+## PoC Verification
+
+### 1. Public Form Spam & Burst Flood Throttling
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Missing Rate Limiting & Automated Spam Guard |
+| Impact | High |
+| Affected File | `server.ts:55` |
+| Test Scenario | `POST /api/security/check-submission` with populated honeypot `"http://spam.example"`, rapid dwell `<1500ms`, and 6 consecutive burst requests from the same client IP (`action: "register"`). |
+
+#### How It Was Fixed
+Implemented an Express security gateway route (`server.ts:55-99`) backed by `SlidingWindowRateLimiter` and `evaluateSpamSubmission` (`src/utils/security.ts`), combined with hidden honeypot inputs (`name="website"`, `tabIndex={-1}`) and `formLoadedAt` timestamps on `VolunteerRegistrationPage.tsx`, `BloodDonationPage.tsx`, and `ContactPage.tsx`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Public submit or tracker call enters `verifySubmissionSecurity` (`src/firebase/services.ts:66`) | Dispatches preflight POST to `/api/security/check-submission` |
+| 2 | `evaluateSpamSubmission` (`server.ts:70`) inspects `honeypot` and `now - formLoadedAt` | Populated honeypot or `<1500ms` submission returns HTTP `400` |
+| 3 | `limiter.checkAndRecord` (`server.ts:83`) checks sliding window (`5 req / 15m` for forms, `25 req / 5m` for lookups) | 6th request returns HTTP `429` with `Retry-After` header before Firestore write executes |
+
+#### Conclusion
+**Fix Verified** - Automated spam submissions and flood bursts are rejected cleanly before touching Firestore collections.
+
+---
+
+### 2. Hidden Team Directory Email Leakage
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unintended Personal Data Exposure |
+| Impact | Medium |
+| Affected File | `firestore.rules:348` |
+| Test Scenario | Creating or updating a `teamMembers` document with `showEmailPublicly: false` and `email: "officer@example.com"`. |
+
+#### How It Was Fixed
+Updated `AdminTeamPanel.handleSave` (`src/components/admin/AdminCmsCommsPanels.tsx:649`) to persist an empty string when `showEmailPublicly` is unchecked, and added an explicit Firestore rule check (`firestore.rules:348`) rejecting any write where `email` is non-empty while `showEmailPublicly == false`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Staff saves a team member with `showEmailPublicly: false` | `AdminTeamPanel` sets `email: ''` before calling `upsertDocument` |
+| 2 | Even on a direct Firestore write bypassing UI, `isValidTeamMember(incoming())` (`firestore.rules:348`) runs | Checks `(data.showEmailPublicly == true \|\| !('email' in data) \|\| data.email == '')` |
+| 3 | Non-empty email with `showEmailPublicly: false` evaluates `false` | **Write Denied by Firestore Rules** |
+
+#### Conclusion
+**Fix Verified** - Staff emails marked non-public cannot be stored in or served from the public `teamMembers` collection.
+
+---
+
+### 3. Sensitive Data Export Role Restriction
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Overly Broad Staff Data Export Permission |
+| Impact | High |
+| Affected File | `src/utils/security.ts:110` |
+| Test Scenario | Signed-in `programme_officer` viewing Volunteer Directory, Confidential Blood Donors, or Event Participant Registrations attempts bulk CSV export of personal emails/phones/registration numbers. |
+
+#### How It Was Fixed
+Added `canExportSensitiveData(role)` (`src/utils/security.ts:110`), passed `canExportSensitive` from `AdminDashboardPage.tsx`, and restricted full volunteer PII CSV, blood donor CSV, and participant email column exports strictly to `admin` and `super_admin`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `AdminDashboardPage` (`src/pages/AdminDashboardPage.tsx:105`) computes `canExportSensitive = canExportSensitiveData(role)` | Evaluates `false` for `programme_officer` |
+| 2 | `AdminVolunteersPanel` (`AdminVolunteersCertificatesPanels.tsx:186`) & `AdminCommunicationsPanel` (`AdminCmsCommsPanels.tsx:1144`) check `canExportSensitive` | Renders "Bulk PII Export: Admin Only" notice instead of export button |
+| 3 | `AdminEventsPanel` (`AdminProgramsPanels.tsx:790`) checks `canExportSensitive` | Strips personal `email` column from event roster CSV for non-admins |
+
+#### Conclusion
+**Fix Verified** - Bulk exports containing sensitive student and blood donor PII are restricted to unit Admins and Super Admins.
+
+---
+
+### 4. Volunteer Portal Profile Validation & Unsafe URL Defense
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Missing Field Validation & Unsafe Photo URL Scheme |
+| Impact | Low |
+| Affected File | `src/pages/VolunteerPortalPage.tsx:133` |
+| Test Scenario | Volunteer submits profile update with `mobile: "123"` and `photoUrl: "javascript:alert(1)"`. |
+
+#### How It Was Fixed
+Created `validateVolunteerProfileUpdate` (`src/utils/security.ts:137`) and enforced both client validation + `try/catch` error alerts in `VolunteerPortalPage.tsx:138`, paired with `isSafeHttpOrRelativeUrl` in `firestore.rules:24` & `firestore.rules:174`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Input enters `handleSaveProfile` (`src/pages/VolunteerPortalPage.tsx:133`) | Invokes `validateVolunteerProfileUpdate` |
+| 2 | `photoUrl` scheme check (`src/utils/security.ts:125`) rejects `javascript:` and `mobile` regex rejects `<10` digits | Populates `profileErrors` and aborts Firestore write |
+| 3 | Firestore rules (`firestore.rules:174`) independently check `isSafeHttpOrRelativeUrl(data.photoUrl)` | **Blocked at Both Client & Database Layers** |
+
+#### Conclusion
+**Fix Verified** - Malformed profile inputs and unsafe URL schemes are rejected before rendering or persisting.

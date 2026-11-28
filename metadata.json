@@ -1,0 +1,6 @@
+{
+  "name": "NSS GEC Godda — Official Digital Platform",
+  "description": "Official institutional portal, volunteer management, event registration, and certificate verification platform for the National Service Scheme (NSS), Government Engineering College Godda, Jharkhand.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

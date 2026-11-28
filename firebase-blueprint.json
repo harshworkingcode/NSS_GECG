@@ -1,0 +1,477 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user identity and role mapping.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "programme_officer", "volunteer"] },
+        "volunteerDocId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted role-based access registry for unit administrators and programme officers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "programme_officer"] },
+        "assignedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "assignedBy", "createdAt"]
+    },
+    "SequenceCounter": {
+      "title": "SequenceCounter",
+      "description": "Atomic sequence counter for Volunteer IDs and Certificate IDs.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "maxLength": 64 },
+        "currentValue": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["key", "currentValue", "updatedAt"]
+    },
+    "VolunteerApplication": {
+      "title": "VolunteerApplication",
+      "description": "Private student application submitted to join NSS GEC Godda.",
+      "type": "object",
+      "properties": {
+        "referenceNumber": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantUid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "studentRegNo": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "rollNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "department": { "type": "string", "maxLength": 100 },
+        "semester": { "type": "string", "maxLength": 30 },
+        "academicBatch": { "type": "string", "maxLength": 30 },
+        "mobile": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "address": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "areasOfInterest": { "type": "array" },
+        "previousExperience": { "type": "string", "maxLength": 1000 },
+        "motivation": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "profilePictureUrl": { "type": "string", "maxLength": 500 },
+        "consentAccepted": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["Pending", "Under Review", "Approved", "Rejected"] },
+        "reviewNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "referenceNumber", "fullName", "studentRegNo", "rollNo", "department",
+        "semester", "academicBatch", "mobile", "email", "address",
+        "areasOfInterest", "motivation", "consentAccepted", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "ApplicationTracker": {
+      "title": "ApplicationTracker",
+      "description": "Non-PII public lookup record keyed by reference number for status tracking.",
+      "type": "object",
+      "properties": {
+        "referenceNumber": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantInitials": { "type": "string", "maxLength": 12 },
+        "department": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["Pending", "Under Review", "Approved", "Rejected"] },
+        "reviewNote": { "type": "string", "maxLength": 300 },
+        "submittedDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referenceNumber", "applicantInitials", "department", "status", "submittedDate", "createdAt", "updatedAt"]
+    },
+    "Volunteer": {
+      "title": "Volunteer",
+      "description": "Approved NSS GEC Godda volunteer profile with unique Volunteer ID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "volunteerId": { "type": "string", "maxLength": 40, "pattern": "^NSS-GECG-[0-9]{4}-[0-9]{4}$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "studentRegNo": { "type": "string", "maxLength": 60 },
+        "rollNo": { "type": "string", "maxLength": 40 },
+        "department": { "type": "string", "maxLength": 100 },
+        "batch": { "type": "string", "maxLength": 30 },
+        "semester": { "type": "string", "maxLength": 30 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 400 },
+        "areasOfInterest": { "type": "array" },
+        "membershipStatus": { "type": "string", "enum": ["Active", "Suspended", "Alumni", "Inactive"] },
+        "joinedDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "volunteerId", "fullName", "studentRegNo", "rollNo", "department",
+        "batch", "semester", "email", "mobile", "membershipStatus", "joinedDate", "createdAt", "updatedAt"
+      ]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "NSS unit event with registration limits, deadlines, and report.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 180 },
+        "titleHi": { "type": "string", "maxLength": 220 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "descriptionHi": { "type": "string", "maxLength": 4500 },
+        "category": { "type": "string", "enum": ["Upcoming", "Ongoing", "Completed"] },
+        "coverImage": { "type": "string", "maxLength": 500 },
+        "date": { "type": "string", "maxLength": 30 },
+        "startTime": { "type": "string", "maxLength": 20 },
+        "endTime": { "type": "string", "maxLength": 20 },
+        "venue": { "type": "string", "maxLength": 200 },
+        "registrationDeadline": { "type": "string", "maxLength": 30 },
+        "registrationCapacity": { "type": "number" },
+        "eligibility": { "type": "string", "maxLength": 300 },
+        "organisingTeam": { "type": "string", "maxLength": 300 },
+        "instructions": { "type": "string", "maxLength": 2000 },
+        "publishStatus": { "type": "string", "enum": ["Published", "Draft", "Cancelled"] },
+        "registrationStatus": { "type": "string", "enum": ["Open", "Closed", "Full"] },
+        "reportSummary": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "description", "category", "date", "startTime", "endTime",
+        "venue", "registrationDeadline", "registrationCapacity", "publishStatus",
+        "registrationStatus", "createdAt", "updatedAt"
+      ]
+    },
+    "EventRegistration": {
+      "title": "EventRegistration",
+      "description": "Volunteer registration for an NSS event (deterministic ID eventId_uid).",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventTitle": { "type": "string", "maxLength": 180 },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "volunteerId": { "type": "string", "maxLength": 40 },
+        "volunteerName": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["Registered", "Cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "eventTitle", "uid", "volunteerName", "email", "status", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Admin-managed attendance verification record per event and participant.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventTitle": { "type": "string", "maxLength": 180 },
+        "eventDate": { "type": "string", "maxLength": 30 },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "volunteerId": { "type": "string", "maxLength": 40 },
+        "volunteerName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Present", "Absent", "Excused"] },
+        "hoursCredited": { "type": "number" },
+        "markedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "eventTitle", "eventDate", "uid", "volunteerName", "status", "hoursCredited", "markedBy", "createdAt", "updatedAt"]
+    },
+    "Activity": {
+      "title": "Activity",
+      "description": "Published or draft NSS service activity report.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 180 },
+        "titleHi": { "type": "string", "maxLength": 220 },
+        "category": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 30 },
+        "venue": { "type": "string", "maxLength": 200 },
+        "shortDescription": { "type": "string", "maxLength": 400 },
+        "shortDescriptionHi": { "type": "string", "maxLength": 450 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "descriptionHi": { "type": "string", "maxLength": 5500 },
+        "coverImage": { "type": "string", "maxLength": 500 },
+        "galleryImages": { "type": "array" },
+        "participantsCount": { "type": "number" },
+        "organisingTeam": { "type": "string", "maxLength": 300 },
+        "reportUrl": { "type": "string", "maxLength": 500 },
+        "publishStatus": { "type": "string", "enum": ["Published", "Draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "date", "venue", "shortDescription", "description", "participantsCount", "publishStatus", "createdAt", "updatedAt"]
+    },
+    "GalleryAlbum": {
+      "title": "GalleryAlbum",
+      "description": "Photo and video gallery album.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "titleHi": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 60 },
+        "eventDate": { "type": "string", "maxLength": 30 },
+        "coverImage": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 600 },
+        "publishStatus": { "type": "string", "enum": ["Published", "Draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "eventDate", "publishStatus", "createdAt", "updatedAt"]
+    },
+    "GalleryItem": {
+      "title": "GalleryItem",
+      "description": "Individual photograph or embedded YouTube video inside a gallery album.",
+      "type": "object",
+      "properties": {
+        "albumId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mediaType": { "type": "string", "enum": ["image", "video"] },
+        "url": { "type": "string", "maxLength": 500 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "captionHi": { "type": "string", "maxLength": 350 },
+        "category": { "type": "string", "maxLength": 60 },
+        "publishStatus": { "type": "string", "enum": ["Published", "Draft"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["albumId", "mediaType", "url", "caption", "category", "publishStatus", "createdAt"]
+    },
+    "Notice": {
+      "title": "Notice",
+      "description": "Official NSS GEC Godda circular, announcement, or instruction notice.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "enum": ["Important", "Event", "Circular", "Instructions", "General"] },
+        "content": { "type": "string", "maxLength": 4000 },
+        "contentHi": { "type": "string", "maxLength": 4500 },
+        "date": { "type": "string", "maxLength": 30 },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
+        "attachmentLabel": { "type": "string", "maxLength": 120 },
+        "pinned": { "type": "boolean" },
+        "publishStatus": { "type": "string", "enum": ["Published", "Draft", "Archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "content", "date", "pinned", "publishStatus", "createdAt", "updatedAt"]
+    },
+    "Achievement": {
+      "title": "Achievement",
+      "description": "Verified institutional awards and volunteer recognitions.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 180 },
+        "titleHi": { "type": "string", "maxLength": 220 },
+        "description": { "type": "string", "maxLength": 2500 },
+        "descriptionHi": { "type": "string", "maxLength": 2800 },
+        "date": { "type": "string", "maxLength": 30 },
+        "awardCategory": { "type": "string", "maxLength": 80 },
+        "recipient": { "type": "string", "maxLength": 140 },
+        "associatedEvent": { "type": "string", "maxLength": 180 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "publishStatus": { "type": "string", "enum": ["Published", "Draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "date", "awardCategory", "publishStatus", "createdAt", "updatedAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Published or hidden NSS unit leadership and active team member profile.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "designation": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "department": { "type": "string", "maxLength": 100 },
+        "bio": { "type": "string", "maxLength": 800 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "email": { "type": "string", "maxLength": 160 },
+        "showEmailPublicly": { "type": "boolean" },
+        "displayOrder": { "type": "number" },
+        "publishStatus": { "type": "string", "enum": ["Published", "Hidden"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "designation", "category", "department", "displayOrder", "showEmailPublicly", "publishStatus", "createdAt", "updatedAt"]
+    },
+    "CertificateTemplate": {
+      "title": "CertificateTemplate",
+      "description": "Reusable certificate layout and signatory configuration.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 140 },
+        "certificateType": { "type": "string", "maxLength": 80 },
+        "bodyText": { "type": "string", "maxLength": 1000 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "signatory1Name": { "type": "string", "maxLength": 120 },
+        "signatory1Title": { "type": "string", "maxLength": 120 },
+        "signatory1Image": { "type": "string", "maxLength": 500 },
+        "signatory2Name": { "type": "string", "maxLength": 120 },
+        "signatory2Title": { "type": "string", "maxLength": 120 },
+        "signatory2Image": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "certificateType", "bodyText", "signatory1Name", "signatory1Title", "createdAt", "updatedAt"]
+    },
+    "Certificate": {
+      "title": "Certificate",
+      "description": "Issued NSS certificate record accessible to recipient volunteer and admins.",
+      "type": "object",
+      "properties": {
+        "certificateId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "certificateType": { "type": "string", "maxLength": 80 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "volunteerId": { "type": "string", "maxLength": 40 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "eventName": { "type": "string", "maxLength": 180 },
+        "eventDate": { "type": "string", "maxLength": 30 },
+        "issueDate": { "type": "string", "maxLength": 30 },
+        "issuingOrganisation": { "type": "string", "maxLength": 160 },
+        "bodyText": { "type": "string", "maxLength": 1000 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "signatory1Name": { "type": "string", "maxLength": 120 },
+        "signatory1Title": { "type": "string", "maxLength": 120 },
+        "signatory1Image": { "type": "string", "maxLength": 500 },
+        "signatory2Name": { "type": "string", "maxLength": 120 },
+        "signatory2Title": { "type": "string", "maxLength": 120 },
+        "signatory2Image": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Valid", "Revoked"] },
+        "revokedReason": { "type": "string", "maxLength": 300 },
+        "issuedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "certificateId", "certificateType", "recipientName", "eventName",
+        "eventDate", "issueDate", "issuingOrganisation", "bodyText",
+        "signatory1Name", "signatory1Title", "status", "issuedBy", "createdAt", "updatedAt"
+      ]
+    },
+    "CertificateVerification": {
+      "title": "CertificateVerification",
+      "description": "Publicly verifiable non-PII certificate authenticity ledger.",
+      "type": "object",
+      "properties": {
+        "certificateId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "certificateType": { "type": "string", "maxLength": 80 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "eventName": { "type": "string", "maxLength": 180 },
+        "eventDate": { "type": "string", "maxLength": 30 },
+        "issueDate": { "type": "string", "maxLength": 30 },
+        "issuingOrganisation": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["Valid", "Revoked"] },
+        "revokedReason": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["certificateId", "certificateType", "recipientName", "eventName", "issueDate", "issuingOrganisation", "status", "updatedAt"]
+    },
+    "BloodDonor": {
+      "title": "BloodDonor",
+      "description": "Confidential voluntary blood donor pledge record (admin access only).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "age": { "type": "number" },
+        "bloodGroup": { "type": "string", "enum": ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
+        "contactNumber": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "availability": { "type": "string", "maxLength": 100 },
+        "consentToContact": { "type": "boolean" },
+        "medicalDisclaimerAccepted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "age", "bloodGroup", "contactNumber", "email", "location", "availability", "consentToContact", "medicalDisclaimerAccepted", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Public contact inquiry stored for admin review.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "status": { "type": "string", "enum": ["Unread", "Read", "Resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "status", "createdAt"]
+    },
+    "SiteContent": {
+      "title": "SiteContent",
+      "description": "CMS-managed public website content, statistics, contact info, settings, and editable bilingual legal policies (legal, settings, statistics, contactInfo).",
+      "type": "object",
+      "properties": {
+        "sectionKey": { "type": "string", "maxLength": 64 },
+        "data": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sectionKey", "data", "updatedBy", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Volunteer notifications delivered inside the Volunteer Portal.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "titleHi": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "messageHi": { "type": "string", "maxLength": 1200 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "title", "message", "read", "createdAt"]
+    },
+    "SystemSetupLock": {
+      "title": "SystemSetupLock",
+      "description": "One-time initial Super Admin provisioning lock (zero PII).",
+      "type": "object",
+      "properties": {
+        "docKey": { "type": "string", "maxLength": 64 },
+        "initialized": { "type": "boolean" },
+        "provisionMethod": { "type": "string", "enum": ["bootstrap_claim", "admin_sdk_cli"] },
+        "lockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docKey", "initialized", "provisionMethod", "lockedAt"]
+    }
+  },
+  "firestore": {
+    "/system/{docId}": { "schema": { "$ref": "#/entities/SystemSetupLock" }, "description": "System initialization lock for one-time Super Admin provisioning." },
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "User accounts and role references." },
+    "/admins/{userId}": { "schema": { "$ref": "#/entities/AdminRole" }, "description": "Trusted administrator and programme officer registry." },
+    "/counters/{counterId}": { "schema": { "$ref": "#/entities/SequenceCounter" }, "description": "Atomic sequence counters for ID generation." },
+    "/volunteerApplications/{applicationId}": { "schema": { "$ref": "#/entities/VolunteerApplication" }, "description": "Confidential student volunteer applications." },
+    "/applicationTrackers/{referenceNumber}": { "schema": { "$ref": "#/entities/ApplicationTracker" }, "description": "Non-PII status lookup keyed by unique reference number." },
+    "/volunteers/{volunteerId}": { "schema": { "$ref": "#/entities/Volunteer" }, "description": "Approved NSS volunteers." },
+    "/events/{eventId}": { "schema": { "$ref": "#/entities/Event" }, "description": "NSS unit events." },
+    "/eventRegistrations/{regId}": { "schema": { "$ref": "#/entities/EventRegistration" }, "description": "Event registrations preventing duplicates." },
+    "/attendance/{attId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Official event attendance records." },
+    "/activities/{activityId}": { "schema": { "$ref": "#/entities/Activity" }, "description": "Community service activity logs and reports." },
+    "/galleryAlbums/{albumId}": { "schema": { "$ref": "#/entities/GalleryAlbum" }, "description": "Photo and video gallery albums." },
+    "/galleryItems/{itemId}": { "schema": { "$ref": "#/entities/GalleryItem" }, "description": "Media items inside gallery albums." },
+    "/notices/{noticeId}": { "schema": { "$ref": "#/entities/Notice" }, "description": "Official circulars and notices." },
+    "/achievements/{achievementId}": { "schema": { "$ref": "#/entities/Achievement" }, "description": "Unit and volunteer achievements." },
+    "/teamMembers/{memberId}": { "schema": { "$ref": "#/entities/TeamMember" }, "description": "Team directory profiles." },
+    "/certificateTemplates/{templateId}": { "schema": { "$ref": "#/entities/CertificateTemplate" }, "description": "Certificate design and signatory templates." },
+    "/certificates/{certificateId}": { "schema": { "$ref": "#/entities/Certificate" }, "description": "Issued certificates." },
+    "/certificateVerifications/{certificateId}": { "schema": { "$ref": "#/entities/CertificateVerification" }, "description": "Public certificate verification index without private PII." },
+    "/bloodDonors/{donorId}": { "schema": { "$ref": "#/entities/BloodDonor" }, "description": "Confidential blood donor pledges (admin only read)." },
+    "/contactMessages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Contact form inquiries." },
+    "/siteContent/{docId}": { "schema": { "$ref": "#/entities/SiteContent" }, "description": "CMS-editable public website content and settings." },
+    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Volunteer portal notifications." }
+  }
+}

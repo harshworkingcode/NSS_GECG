@@ -1,0 +1,97 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Global Safety Net (Default Deny)
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isInitialSetupLocked() {
+      return firestore.exists(/databases/ai-studio-8b01ffed-0a0f-4b6c-9fa6-137273a481f2/documents/system/superAdminSetup);
+    }
+
+    function isBootstrapSuperAdmin() {
+      return !isInitialSetupLocked()
+        && isVerifiedUser()
+        && request.auth.token.email == 'manoharshpatrakhurd02@gmail.com';
+    }
+
+    function isStaff() {
+      return isBootstrapSuperAdmin() || (
+        isVerifiedUser() &&
+        firestore.exists(/databases/ai-studio-8b01ffed-0a0f-4b6c-9fa6-137273a481f2/documents/admins/$(request.auth.uid)) &&
+        firestore.get(/databases/ai-studio-8b01ffed-0a0f-4b6c-9fa6-137273a481f2/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'programme_officer']
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrapSuperAdmin() || (
+        isVerifiedUser() &&
+        firestore.exists(/databases/ai-studio-8b01ffed-0a0f-4b6c-9fa6-137273a481f2/documents/admins/$(request.auth.uid)) &&
+        firestore.get(/databases/ai-studio-8b01ffed-0a0f-4b6c-9fa6-137273a481f2/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin']
+      );
+    }
+
+    function isValidImageUpload() {
+      return request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    function isValidDocumentUpload() {
+      return request.resource != null
+        && request.resource.size <= 10 * 1024 * 1024
+        && (
+          request.resource.contentType == 'application/pdf'
+          || request.resource.contentType.matches('image/(jpeg|png|webp)')
+        );
+    }
+
+    // Public institutional media (branding, activities, gallery, notices, achievements, team)
+    // Public read allowed; uploads/deletes strictly restricted to verified staff.
+    match /public/{section}/{fileName} {
+      allow read: if section in ['branding', 'activities', 'gallery', 'notices', 'achievements', 'team'];
+      allow write: if isStaff()
+        && section in ['branding', 'activities', 'gallery', 'notices', 'achievements', 'team']
+        && (section == 'notices' || section == 'activities' ? isValidDocumentUpload() : isValidImageUpload());
+      allow delete: if isAdmin();
+    }
+
+    // Volunteer private profile photos & submissions: owner or staff only
+    match /volunteers/{uid}/{fileName} {
+      allow read: if (isVerifiedUser() && request.auth.uid == uid) || isStaff();
+      allow write: if isVerifiedUser() && request.auth.uid == uid && isValidImageUpload();
+      allow delete: if (isVerifiedUser() && request.auth.uid == uid) || isAdmin();
+    }
+
+    // Certificate templates & digital signatures: verified staff only (never public)
+    match /certificates/templates/{fileName} {
+      allow read: if isStaff();
+      allow write: if isAdmin() && isValidImageUpload();
+      allow delete: if isAdmin();
+    }
+
+    // Issued certificate archives: recipient volunteer (by uid) or verified staff only
+    match /certificates/issued/{uid}/{fileName} {
+      allow read: if (isVerifiedUser() && request.auth.uid == uid) || isStaff();
+      allow write: if isStaff() && isValidDocumentUpload();
+      allow delete: if isAdmin();
+    }
+
+    // Internal administrative documents: staff read, admin write
+    match /internal/{allInternal=**} {
+      allow read: if isStaff();
+      allow write: if isAdmin() && isValidDocumentUpload();
+      allow delete: if isAdmin();
+    }
+  }
+}
