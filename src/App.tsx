@@ -2,13 +2,26 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { MotionConfig } from 'motion/react';
 import {
+  DEFAULT_COLLABORATORS,
   DEFAULT_CONTACT_INFO,
+  DEFAULT_HERO_SLIDES,
   DEFAULT_LEGAL_CONTENT,
+  DEFAULT_OBJECTIVES,
+  DEFAULT_PROFESSOR_MESSAGES,
   DEFAULT_SETTINGS,
   DEFAULT_STATISTICS,
   getSiteContentDoc,
 } from './firebase/services';
-import type { SiteContactInfo, SiteLegalContent, SiteSettings, SiteStatistics } from './types/nss';
+import type {
+  CollaboratorsDoc,
+  HeroSlidesDoc,
+  ObjectivesDoc,
+  ProfessorMessagesDoc,
+  SiteContactInfo,
+  SiteLegalContent,
+  SiteSettings,
+  SiteStatistics,
+} from './types/nss';
 import { MerchandiseProvider } from './context/MerchandiseContext';
 import { CartDrawer } from './components/CartDrawer';
 import { Navbar } from './components/Navbar';
@@ -90,19 +103,42 @@ export default function App() {
   const [statistics, setStatistics] = useState<SiteStatistics>(DEFAULT_STATISTICS);
   const [contactInfo, setContactInfo] = useState<SiteContactInfo>(DEFAULT_CONTACT_INFO);
   const [legalContent, setLegalContent] = useState<SiteLegalContent>(DEFAULT_LEGAL_CONTENT);
+  const [heroSlidesDoc, setHeroSlidesDoc] = useState<HeroSlidesDoc>(DEFAULT_HERO_SLIDES);
+  const [objectivesDoc, setObjectivesDoc] = useState<ObjectivesDoc>(DEFAULT_OBJECTIVES);
+  const [collaboratorsDoc, setCollaboratorsDoc] = useState<CollaboratorsDoc>(DEFAULT_COLLABORATORS);
+  const [professorMessagesDoc, setProfessorMessagesDoc] = useState<ProfessorMessagesDoc>(
+    DEFAULT_PROFESSOR_MESSAGES
+  );
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
   const loadSiteContent = useCallback(async () => {
-    const [loadedSettings, loadedStats, loadedContact, loadedLegal] = await Promise.all([
+    const [
+      loadedSettings,
+      loadedStats,
+      loadedContact,
+      loadedLegal,
+      loadedHeroSlides,
+      loadedObjectives,
+      loadedCollaborators,
+      loadedProfessorMessages,
+    ] = await Promise.all([
       getSiteContentDoc<SiteSettings>('settings', DEFAULT_SETTINGS),
       getSiteContentDoc<SiteStatistics>('statistics', DEFAULT_STATISTICS),
       getSiteContentDoc<SiteContactInfo>('contactInfo', DEFAULT_CONTACT_INFO),
       getSiteContentDoc<SiteLegalContent>('legal', DEFAULT_LEGAL_CONTENT),
+      getSiteContentDoc<HeroSlidesDoc>('heroSlides', DEFAULT_HERO_SLIDES),
+      getSiteContentDoc<ObjectivesDoc>('objectives', DEFAULT_OBJECTIVES),
+      getSiteContentDoc<CollaboratorsDoc>('collaborators', DEFAULT_COLLABORATORS),
+      getSiteContentDoc<ProfessorMessagesDoc>('professorMessages', DEFAULT_PROFESSOR_MESSAGES),
     ]);
     setSettings(loadedSettings);
     setStatistics(loadedStats);
     setContactInfo(loadedContact);
     setLegalContent(loadedLegal);
+    setHeroSlidesDoc(loadedHeroSlides);
+    setObjectivesDoc(loadedObjectives);
+    setCollaboratorsDoc(loadedCollaborators);
+    setProfessorMessagesDoc(loadedProfessorMessages);
   }, []);
 
   useEffect(() => {
@@ -152,7 +188,17 @@ export default function App() {
           <main id="main-content" tabIndex={-1} className="flex-1">
             <Suspense fallback={<PageRouteSkeleton />}>
               <Routes>
-                <Route path="/" element={<HomePage settings={settings} statistics={statistics} />} />
+                <Route
+                  path="/"
+                  element={
+                    <HomePage
+                      heroSlides={heroSlidesDoc.slides}
+                      objectives={objectivesDoc.items}
+                      collaborators={collaboratorsDoc.items}
+                      professorMessages={professorMessagesDoc.items}
+                    />
+                  }
+                />
                 <Route path="/about" element={<AboutHubPage settings={settings} />} />
                 <Route path="/about-nss" element={<AboutNssPage />} />
                 <Route path="/about-unit" element={<AboutUnitPage settings={settings} />} />
@@ -190,6 +236,10 @@ export default function App() {
                       statistics={statistics}
                       contactInfo={contactInfo}
                       legalContent={legalContent}
+                      heroSlides={heroSlidesDoc.slides}
+                      objectives={objectivesDoc.items}
+                      collaborators={collaboratorsDoc.items}
+                      professorMessages={professorMessagesDoc.items}
                       onRefreshSiteContent={loadSiteContent}
                     />
                   }

@@ -16,11 +16,15 @@ import type {
   Achievement,
   AdminRoleRecord,
   BloodDonorPledge,
+  CollaboratorItem,
   ContactMessage,
   GalleryAlbum,
   GalleryItem,
+  HeroSlideItem,
   NoticeCategory,
   NssNotice,
+  NssObjectiveItem,
+  ProfessorMessageItem,
   SiteContactInfo,
   SiteLegalContent,
   SiteSettings,
@@ -30,6 +34,7 @@ import type {
 import { buildCsvContent, isSafeUrl } from '../../utils/validation';
 import { NssEmblem } from '../NssEmblem';
 import { DICTIONARY } from '../../i18n/dictionary';
+import { AdminHomepageCmsSection } from './AdminHomepageCmsSection';
 
 const TEAM_CATEGORIES = [
   'NSS Programme Coordinator',
@@ -794,10 +799,27 @@ export const AdminContentPanel: React.FC<{
   statistics: SiteStatistics;
   contactInfo: SiteContactInfo;
   legalContent: SiteLegalContent;
+  heroSlides: HeroSlideItem[];
+  objectives: NssObjectiveItem[];
+  collaborators: CollaboratorItem[];
+  professorMessages: ProfessorMessageItem[];
   updatedByUid: string;
   onRefreshSiteContent: () => Promise<void>;
   onFeedback: (msg: string, isError?: boolean) => void;
-}> = ({ settings, statistics, contactInfo, legalContent, updatedByUid, onRefreshSiteContent, onFeedback }) => {
+}> = ({
+  settings,
+  statistics,
+  contactInfo,
+  legalContent,
+  heroSlides,
+  objectives,
+  collaborators,
+  professorMessages,
+  updatedByUid,
+  onRefreshSiteContent,
+  onFeedback,
+}) => {
+  const [cmsSubTab, setCmsSubTab] = useState<'homepage' | 'settings'>('homepage');
   const [setForm, setSetForm] = useState<SiteSettings>(settings);
   const [statsForm, setStatsForm] = useState<SiteStatistics>(statistics);
   const [contactForm, setContactForm] = useState<SiteContactInfo>(contactInfo);
@@ -836,10 +858,47 @@ export const AdminContentPanel: React.FC<{
   };
 
   return (
-    <form onSubmit={saveAll} className="space-y-6">
+    <div className="space-y-6">
+      <div className="inline-flex flex-wrap gap-1.5 bg-white border border-slate-200 p-1 rounded-lg">
+        <button
+          type="button"
+          onClick={() => setCmsSubTab('homepage')}
+          className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors ${
+            cmsSubTab === 'homepage'
+              ? 'bg-[#14213D] text-white'
+              : 'text-[#6B7280] hover:text-[#14213D]'
+          }`}
+        >
+          Homepage Sliders, Objectives &amp; Collaborators
+        </button>
+        <button
+          type="button"
+          onClick={() => setCmsSubTab('settings')}
+          className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors ${
+            cmsSubTab === 'settings'
+              ? 'bg-[#14213D] text-white'
+              : 'text-[#6B7280] hover:text-[#14213D]'
+          }`}
+        >
+          Branding, Footer Contact &amp; Legal Policies
+        </button>
+      </div>
+
+      {cmsSubTab === 'homepage' ? (
+        <AdminHomepageCmsSection
+          heroSlides={heroSlides}
+          objectives={objectives}
+          collaborators={collaborators}
+          professorMessages={professorMessages}
+          updatedByUid={updatedByUid}
+          onRefreshSiteContent={onRefreshSiteContent}
+          onFeedback={onFeedback}
+        />
+      ) : (
+        <form onSubmit={saveAll} className="space-y-6">
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <h3 className="font-heading text-base font-semibold text-[#14213D]">
-          Official Branding, Hero Copy &amp; Announcement Bar
+          Official Branding, SEO Metadata &amp; Announcement Bar
         </h3>
         <div className="flex flex-col sm:flex-row sm:items-center gap-4">
           <div className="flex items-center gap-3 shrink-0">
@@ -1079,6 +1138,31 @@ export const AdminContentPanel: React.FC<{
             className="px-3 py-2 text-sm border border-slate-300 rounded-md"
           />
         </div>
+        <div className="pt-3 border-t border-slate-100">
+          <p className="text-xs font-semibold text-[#14213D] mb-2">
+            Verified Social Links (Footer &amp; Contact Page — leave blank if none)
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {(['instagram', 'youtube', 'linkedin', 'x', 'facebook'] as const).map((platform) => (
+              <input
+                key={platform}
+                type="url"
+                value={contactForm.socialLinks?.[platform] || ''}
+                onChange={(e) =>
+                  setContactForm({
+                    ...contactForm,
+                    socialLinks: {
+                      ...(contactForm.socialLinks || {}),
+                      [platform]: e.target.value,
+                    },
+                  })
+                }
+                placeholder={`${platform.charAt(0).toUpperCase() + platform.slice(1)} URL (https://...)`}
+                className="px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            ))}
+          </div>
+        </div>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
@@ -1188,6 +1272,8 @@ export const AdminContentPanel: React.FC<{
         </div>
       </div>
     </form>
+      )}
+    </div>
   );
 };
 

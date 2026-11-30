@@ -27,11 +27,13 @@ import type {
   CertificateRecord,
   CertificateTemplate,
   CertificateVerification,
+  CollaboratorsDoc,
   ContactMessage,
   EventRegistration,
   FaqItem,
   GalleryAlbum,
   GalleryItem,
+  HeroSlidesDoc,
   MerchandiseOrder,
   MerchandiseOrderItem,
   MerchandiseOrderStatus,
@@ -41,6 +43,8 @@ import type {
   NssActivity,
   NssEvent,
   NssNotice,
+  ObjectivesDoc,
+  ProfessorMessagesDoc,
   SiteContactInfo,
   SiteLegalContent,
   SiteSettings,
@@ -157,14 +161,14 @@ export const DEFAULT_STATISTICS: SiteStatistics = {
 export const DEFAULT_CONTACT_INFO: SiteContactInfo = {
   institutionName: 'Government Engineering College Godda',
   institutionNameHi: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा',
-  address: 'Godda, Jharkhand, India',
-  addressHi: 'गोड्डा, झारखंड, भारत',
+  address: 'Vill.: Chatra, P.S.: Poreyahat, Dist.: Godda, Jharkhand – 814153',
+  addressHi: 'ग्राम: चतरा, थाना: पोड़ैयाहाट, जिला: गोड्डा, झारखंड – 814153',
   officialEmail: '',
   contactPhone: '',
   officeHours: '',
   officeHoursHi: '',
-  latitude: 24.8286,
-  longitude: 87.2135,
+  latitude: 24.6518,
+  longitude: 87.2378,
   socialLinks: {},
 };
 
@@ -211,6 +215,128 @@ export const DEFAULT_LEGAL_CONTENT: SiteLegalContent = {
     'स्वैच्छिक रक्तदाता पंजीकरण केवल संपर्क किए जाने की सहमति दर्शाता है और यह चिकित्सा पात्रता प्रमाण नहीं है; अंतिम चिकित्सा जाँच केवल लाइसेंस प्राप्त चिकित्सकों द्वारा की जाती है।',
   ].join('\n\n'),
   lastUpdated: '2026-11-27',
+};
+
+export const DEFAULT_HERO_SLIDES: HeroSlidesDoc = {
+  slides: [
+    {
+      id: 'gec-admin-building',
+      imageUrl: '/assets/aistudio/image_bccddb1c.png',
+      altText: 'Government Engineering College Godda Administrative Building campus view',
+      altTextHi: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा प्रशासनिक भवन परिसर दृश्य',
+      focalPoint: 'center',
+      displayOrder: 1,
+      active: true,
+    },
+    {
+      id: 'gec-blood-donation-camp',
+      imageUrl: '/assets/aistudio/image_b05f49e5.png',
+      altText: 'NSS GEC Godda volunteers and faculty at a campus blood donation camp',
+      altTextHi: 'परिसर रक्तदान शिविर में एनएसएस जीईसी गोड्डा के स्वयंसेवक एवं संकाय सदस्य',
+      focalPoint: 'top',
+      displayOrder: 2,
+      active: true,
+    },
+    {
+      id: 'gec-seminar-hall-team',
+      imageUrl: '/assets/aistudio/image_81869796.png',
+      altText: 'NSS GEC Godda students and faculty coordinators in the college seminar hall',
+      altTextHi: 'महाविद्यालय सेमिनार हॉल में एनएसएस जीईसी गोड्डा छात्र एवं संकाय समन्वयक',
+      focalPoint: 'top',
+      displayOrder: 3,
+      active: true,
+    },
+  ],
+};
+
+export const DEFAULT_OBJECTIVES: ObjectivesDoc = {
+  items: [
+    {
+      id: 'obj-1',
+      icon: 'community',
+      title: 'Understand Community Context',
+      titleHi: 'समुदाय की समझ विकसित करना',
+      description:
+        'Understand the community in which students work and understand themselves in relation to their community.',
+      descriptionHi:
+        'उस समुदाय को समझना जिसमें विद्यार्थी कार्य करते हैं और समुदाय के संदर्भ में स्वयं की भूमिका को पहचानना।',
+      displayOrder: 1,
+    },
+    {
+      id: 'obj-2',
+      icon: 'needs',
+      title: 'Identify Needs & Solve Problems',
+      titleHi: 'आवश्यकताओं की पहचान एवं समाधान',
+      description:
+        'Identify community needs and local challenges, actively involving students in collaborative problem-solving.',
+      descriptionHi:
+        'समुदाय की आवश्यकताओं और स्थानीय समस्याओं की पहचान कर विद्यार्थियों को समाधान प्रक्रिया में सहभागी बनाना।',
+      displayOrder: 2,
+    },
+    {
+      id: 'obj-3',
+      icon: 'civic',
+      title: 'Social & Civic Responsibility',
+      titleHi: 'सामाजिक एवं नागरिक उत्तरदायित्व',
+      description:
+        'Cultivate an enduring sense of social empathy, constitutional duties, and civic responsibility.',
+      descriptionHi:
+        'युवाओं में सामाजिक संवेदनशीलता, संवैधानिक कर्तव्यों और नागरिक उत्तरदायित्व की भावना विकसित करना।',
+      displayOrder: 3,
+    },
+    {
+      id: 'obj-4',
+      icon: 'knowledge',
+      title: 'Apply Technical Knowledge',
+      titleHi: 'तकनीकी ज्ञान का व्यावहारिक उपयोग',
+      description:
+        'Apply engineering, digital, and academic knowledge to design practical solutions for community welfare.',
+      descriptionHi:
+        'व्यक्तिगत और सामुदायिक समस्याओं के व्यावहारिक समाधान हेतु अभियांत्रिकी एवं शैक्षणिक ज्ञान का उपयोग करना।',
+      displayOrder: 4,
+    },
+    {
+      id: 'obj-5',
+      icon: 'leadership',
+      title: 'Leadership & Group Harmony',
+      titleHi: 'नेतृत्व एवं सामूहिक समन्वय',
+      description:
+        'Develop competence for group-living, teamwork, shared responsibility, and grassroots youth leadership.',
+      descriptionHi:
+        'सामूहिक कार्य, नेतृत्व क्षमता, साझा दायित्व और राष्ट्रीय एकता की भावना को सुदृढ़ करना।',
+      displayOrder: 5,
+    },
+    {
+      id: 'obj-6',
+      icon: 'democracy',
+      title: 'Community Mobilization',
+      titleHi: 'सामुदायिक सहभागिता का कौशल',
+      description:
+        'Gain practical skills in mobilizing community participation and upholding democratic dialogue and integration.',
+      descriptionHi:
+        'लोकतांत्रिक दृष्टिकोण, राष्ट्रीय सद्भाव और सामुदायिक भागीदारी को संगठित करने का कौशल अर्जित करना।',
+      displayOrder: 6,
+    },
+    {
+      id: 'obj-7',
+      icon: 'outreach',
+      title: 'Sustainability & Public Health',
+      titleHi: 'पर्यावरण एवं जन-स्वास्थ्य सेवा',
+      description:
+        'Practice environmental conservation, rural literacy, digital inclusion, and voluntary health outreach across Godda.',
+      descriptionHi:
+        'गोड्डा क्षेत्र में पर्यावरण संरक्षण, साक्षरता, डिजिटल जागरूकता और जन-स्वास्थ्य अभियानों का संचालन करना।',
+      displayOrder: 7,
+    },
+  ],
+};
+
+export const DEFAULT_COLLABORATORS: CollaboratorsDoc = {
+  items: [],
+};
+
+export const DEFAULT_PROFESSOR_MESSAGES: ProfessorMessagesDoc = {
+  items: [],
 };
 
 export async function getSiteContentDoc<T>(docKey: string, fallback: T): Promise<T> {

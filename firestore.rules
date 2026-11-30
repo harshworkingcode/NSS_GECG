@@ -1116,20 +1116,54 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (!('customerUid' in incoming()) || incoming().customerUid == '' || (isVerifiedUser() && incoming().customerUid == request.auth.uid))
-        && existsAfter(/databases/$(database)/documents/merchandiseOrderTrackers/$(incoming().orderNumber))
         && (
-          (incoming().paymentMethod == 'cod' && incoming().paymentStatus == 'COD Pending')
+          !exists(/databases/$(database)/documents/siteContent/storeSettings)
+          || !('storeEnabled' in get(/databases/$(database)/documents/siteContent/storeSettings).data.data)
+          || get(/databases/$(database)/documents/siteContent/storeSettings).data.data.storeEnabled == true
+        )
+        && existsAfter(/databases/$(database)/documents/merchandiseOrderTrackers/$(incoming().orderNumber))
+        && getAfter(/databases/$(database)/documents/merchandiseOrderTrackers/$(incoming().orderNumber)).data.orderStatus == 'Pending'
+        && getAfter(/databases/$(database)/documents/merchandiseOrderTrackers/$(incoming().orderNumber)).data.totalINR == incoming().totalINR
+        && (
+          (
+            incoming().paymentMethod == 'cod'
+            && incoming().paymentMode == 'cod'
+            && incoming().paymentStatus == 'COD Pending'
+            && (
+              !exists(/databases/$(database)/documents/siteContent/storeSettings)
+              || !('codEnabled' in get(/databases/$(database)/documents/siteContent/storeSettings).data.data)
+              || get(/databases/$(database)/documents/siteContent/storeSettings).data.data.codEnabled == true
+            )
+          )
           || (
             incoming().paymentMethod == 'razorpay'
+            && incoming().paymentMode == 'live'
             && incoming().paymentStatus == 'Paid (Verified)'
+            && 'paymentOrderId' in incoming()
+            && incoming().paymentOrderId is string
+            && incoming().paymentOrderId.matches('^order_[A-Za-z0-9]+$')
+            && 'paymentId' in incoming()
+            && incoming().paymentId is string
+            && incoming().paymentId.matches('^pay_[A-Za-z0-9]+$')
+            && 'paymentSignature' in incoming()
+            && incoming().paymentSignature is string
+            && incoming().paymentSignature.matches('^[a-f0-9]{64}$')
+          )
+          || (
+            incoming().paymentMode == 'test'
+            && (
+              !exists(/databases/$(database)/documents/siteContent/storeSettings)
+              || !('testMode' in get(/databases/$(database)/documents/siteContent/storeSettings).data.data)
+              || get(/databases/$(database)/documents/siteContent/storeSettings).data.data.testMode == true
+            )
+            && incoming().paymentStatus in ['Paid (Verified)', 'Pending Verification', 'Unpaid']
             && 'paymentId' in incoming()
             && incoming().paymentId is string
             && incoming().paymentId.size() >= 8
             && 'paymentSignature' in incoming()
             && incoming().paymentSignature is string
-            && incoming().paymentSignature.size() >= 32
+            && incoming().paymentSignature.size() >= 20
           )
-          || (incoming().paymentMode == 'test' && incoming().paymentStatus in ['Pending Verification', 'Unpaid'])
         );
       allow update: if isValidId(orderId)
         && isStaff()

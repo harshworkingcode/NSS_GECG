@@ -34,16 +34,20 @@ import type {
   BloodDonorPledge,
   CertificateRecord,
   CertificateTemplate,
+  CollaboratorItem,
   ContactMessage,
   EventRegistration,
   FaqItem,
   GalleryAlbum,
   GalleryItem,
+  HeroSlideItem,
   MerchandiseOrder,
   MerchandiseProduct,
   NssActivity,
   NssEvent,
   NssNotice,
+  NssObjectiveItem,
+  ProfessorMessageItem,
   SiteContactInfo,
   SiteLegalContent,
   SiteSettings,
@@ -80,6 +84,10 @@ interface AdminDashboardPageProps {
   statistics: SiteStatistics;
   contactInfo: SiteContactInfo;
   legalContent: SiteLegalContent;
+  heroSlides: HeroSlideItem[];
+  objectives: NssObjectiveItem[];
+  collaborators: CollaboratorItem[];
+  professorMessages: ProfessorMessageItem[];
   onRefreshSiteContent: () => Promise<void>;
 }
 
@@ -158,6 +166,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   statistics,
   contactInfo,
   legalContent,
+  heroSlides,
+  objectives,
+  collaborators,
+  professorMessages,
   onRefreshSiteContent,
 }) => {
   const {
@@ -581,6 +593,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             statistics={statistics}
             contactInfo={contactInfo}
             legalContent={legalContent}
+            heroSlides={heroSlides}
+            objectives={objectives}
+            collaborators={collaborators}
+            professorMessages={professorMessages}
             updatedByUid={user.uid}
             onRefreshSiteContent={onRefreshSiteContent}
             onFeedback={showFeedback}

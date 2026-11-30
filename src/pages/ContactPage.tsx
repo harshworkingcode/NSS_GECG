@@ -4,14 +4,18 @@ import { useI18n } from '../i18n/I18nContext';
 import { submitContactMessage } from '../firebase/services';
 import type { SiteContactInfo } from '../types/nss';
 import { isSafeUrl, validateContactForm } from '../utils/validation';
-import { CampusMap } from '../components/CampusMap';
+import {
+  CampusMap,
+  OFFICIAL_GEC_GODDA_ADDRESS_HI,
+  resolveOfficialCampusAddress,
+} from '../components/CampusMap';
 
 interface ContactPageProps {
   contact: SiteContactInfo;
 }
 
 export const ContactPage: React.FC<ContactPageProps> = ({ contact }) => {
-  const { t, pickText } = useI18n();
+  const { lang, t, pickText } = useI18n();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [subject, setSubject] = useState('');
@@ -53,6 +57,12 @@ export const ContactPage: React.FC<ContactPageProps> = ({ contact }) => {
   const socialEntries = Object.entries(contact.socialLinks || {}).filter(
     ([, url]) => typeof url === 'string' && url.trim().length > 0 && isSafeUrl(url)
   );
+  const resolvedEnglishAddress = resolveOfficialCampusAddress(contact.address);
+  const resolvedHindiAddress =
+    contact.addressHi?.trim() && contact.addressHi.trim() !== 'गोड्डा, झारखंड, भारत'
+      ? contact.addressHi.trim()
+      : OFFICIAL_GEC_GODDA_ADDRESS_HI;
+  const displayAddress = lang === 'hi' ? resolvedHindiAddress : resolvedEnglishAddress;
 
   return (
     <div className="bg-white">
@@ -79,7 +89,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ contact }) => {
                 <p className="font-semibold text-[#14213D]">
                   {pickText(contact.institutionName, contact.institutionNameHi)}
                 </p>
-                <p className="text-[#6B7280]">{pickText(contact.address, contact.addressHi)}</p>
+                <p className="text-[#6B7280]">{displayAddress}</p>
               </div>
             </div>
 
@@ -138,8 +148,9 @@ export const ContactPage: React.FC<ContactPageProps> = ({ contact }) => {
               lat={contact.latitude}
               lng={contact.longitude}
               institutionName={pickText(contact.institutionName, contact.institutionNameHi)}
-              address={pickText(contact.address, contact.addressHi)}
+              address={resolvedEnglishAddress}
               openInMapsLabel={t.contact.openInMaps}
+              getDirectionsLabel={t.footer.getDirections}
             />
           </div>
         </div>

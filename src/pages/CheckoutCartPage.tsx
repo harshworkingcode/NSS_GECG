@@ -27,6 +27,8 @@ import { SafeImage } from '../components/SafeImage';
 
 interface CheckoutCartPageProps {
   mode: 'cart' | 'checkout' | 'orders';
+  embedded?: boolean;
+  onModeChange?: (nextMode: 'shop' | 'cart' | 'checkout' | 'orders') => void;
 }
 
 interface ServerValidatedTotals {
@@ -63,7 +65,11 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
   });
 }
 
-export const CheckoutCartPage: React.FC<CheckoutCartPageProps> = ({ mode }) => {
+export const CheckoutCartPage: React.FC<CheckoutCartPageProps> = ({
+  mode,
+  embedded = false,
+  onModeChange,
+}) => {
   const { t, pickText } = useI18n();
   const { user } = useAuth();
   const { items, subtotalINR, updateQuantity, removeItem, clearCart } = useMerchandiseCart();
@@ -349,8 +355,8 @@ export const CheckoutCartPage: React.FC<CheckoutCartPageProps> = ({ mode }) => {
 
   if (mode === 'orders' || confirmedOrderNumber) {
     return (
-      <div className="bg-white min-h-[70vh] py-12">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 space-y-8">
+      <div className={embedded ? 'bg-white py-2' : 'bg-white min-h-[70vh] py-12'}>
+        <div className={embedded ? 'max-w-3xl mx-auto space-y-8' : 'max-w-3xl mx-auto px-4 sm:px-6 space-y-8'}>
           {confirmedOrderNumber && (
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-6 sm:p-8 space-y-3">
               <div className="flex items-center gap-2.5 text-emerald-800">
@@ -365,12 +371,22 @@ export const CheckoutCartPage: React.FC<CheckoutCartPageProps> = ({ mode }) => {
               </p>
               <p className="text-xs text-emerald-800">{t.store.orderConfirmedNote}</p>
               <div className="pt-2 flex flex-wrap gap-3">
-                <Link
-                  to="/merchandise"
-                  className="px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md"
-                >
-                  {t.store.backToStore}
-                </Link>
+                {onModeChange ? (
+                  <button
+                    type="button"
+                    onClick={() => onModeChange('shop')}
+                    className="px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md"
+                  >
+                    {t.store.backToStore}
+                  </button>
+                ) : (
+                  <Link
+                    to="/merchandise"
+                    className="px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md"
+                  >
+                    {t.store.backToStore}
+                  </Link>
+                )}
               </div>
             </div>
           )}
@@ -467,33 +483,53 @@ export const CheckoutCartPage: React.FC<CheckoutCartPageProps> = ({ mode }) => {
   }
 
   return (
-    <div className="bg-[#F3F5F7] min-h-[70vh] py-10">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
+    <div className={embedded ? 'bg-white py-2' : 'bg-[#F3F5F7] min-h-[70vh] py-10'}>
+      <div className={embedded ? 'space-y-6' : 'max-w-7xl mx-auto px-4 sm:px-6 space-y-6'}>
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="font-heading text-2xl sm:text-3xl font-bold text-[#14213D]">
+          <h2 className="font-heading text-2xl font-bold text-[#14213D]">
             {mode === 'cart' ? t.store.cartTitle : t.store.checkout}
-          </h1>
-          <Link
-            to="/merchandise"
-            className="text-xs font-semibold text-[#14213D] hover:text-[#D71920] underline"
-          >
-            {t.store.backToStore}
-          </Link>
+          </h2>
+          {onModeChange ? (
+            <button
+              type="button"
+              onClick={() => onModeChange(mode === 'checkout' ? 'cart' : 'shop')}
+              className="text-xs font-semibold text-[#14213D] hover:text-[#D71920] underline"
+            >
+              {mode === 'checkout' ? t.store.viewCart : t.store.backToStore}
+            </button>
+          ) : (
+            <Link
+              to="/merchandise"
+              className="text-xs font-semibold text-[#14213D] hover:text-[#D71920] underline"
+            >
+              {t.store.backToStore}
+            </Link>
+          )}
         </div>
 
         {items.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-4">
-            <ShoppingBag className="w-10 h-10 text-slate-300 mx-auto" aria-hidden="true" />
-            <h2 className="font-heading text-lg font-bold text-[#14213D]">
+          <div className="bg-[#F3F5F7] border border-slate-200 rounded-xl p-12 text-center space-y-4">
+            <ShoppingBag className="w-10 h-10 text-slate-400 mx-auto" aria-hidden="true" />
+            <h3 className="font-heading text-lg font-bold text-[#14213D]">
               {t.store.emptyCartTitle}
-            </h2>
+            </h3>
             <p className="text-sm text-[#6B7280] max-w-md mx-auto">{t.store.emptyCartBody}</p>
-            <Link
-              to="/merchandise"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#14213D] text-white text-xs font-semibold rounded-md"
-            >
-              <span>{t.store.browseStore}</span>
-            </Link>
+            {onModeChange ? (
+              <button
+                type="button"
+                onClick={() => onModeChange('shop')}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#14213D] text-white text-xs font-semibold rounded-md"
+              >
+                <span>{t.store.browseStore}</span>
+              </button>
+            ) : (
+              <Link
+                to="/merchandise"
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#14213D] text-white text-xs font-semibold rounded-md"
+              >
+                <span>{t.store.browseStore}</span>
+              </Link>
+            )}
           </div>
         ) : mode === 'cart' ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -564,13 +600,24 @@ export const CheckoutCartPage: React.FC<CheckoutCartPageProps> = ({ mode }) => {
               <p className="text-xs text-[#6B7280]">
                 Shipping and final catalog prices are verified on checkout.
               </p>
-              <Link
-                to="/checkout"
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#D71920] text-white text-sm font-semibold rounded-md hover:bg-[#B51218] transition-colors"
-              >
-                <span>{t.store.checkout}</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </Link>
+              {onModeChange ? (
+                <button
+                  type="button"
+                  onClick={() => onModeChange('checkout')}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#D71920] text-white text-sm font-semibold rounded-md hover:bg-[#B51218] transition-colors"
+                >
+                  <span>{t.store.proceedToCheckout}</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              ) : (
+                <Link
+                  to="/checkout"
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#D71920] text-white text-sm font-semibold rounded-md hover:bg-[#B51218] transition-colors"
+                >
+                  <span>{t.store.checkout}</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </Link>
+              )}
             </div>
           </div>
         ) : (

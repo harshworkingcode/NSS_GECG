@@ -138,14 +138,14 @@ export const CartDrawer: React.FC = () => {
             </div>
             <div className="grid grid-cols-2 gap-2.5">
               <Link
-                to="/cart"
+                to="/merchandise?tab=cart"
                 onClick={() => setDrawerOpen(false)}
                 className="px-4 py-2.5 text-center border border-[#14213D] text-[#14213D] bg-white text-xs font-semibold rounded-md hover:bg-slate-50 transition-colors"
               >
                 {t.store.viewCart}
               </Link>
               <Link
-                to="/checkout"
+                to="/merchandise?tab=checkout"
                 onClick={() => setDrawerOpen(false)}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#D71920] text-white text-xs font-semibold rounded-md hover:bg-[#B51218] transition-colors"
               >

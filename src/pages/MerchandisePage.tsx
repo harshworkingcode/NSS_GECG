@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { PackageSearch, Search, ShoppingBag } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { PackageSearch, Search, ShoppingBag, ShoppingCart, Store } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { useMerchandiseCart } from '../context/MerchandiseContext';
 import {
@@ -10,20 +10,33 @@ import {
 } from '../firebase/services';
 import type { MerchandiseProduct, StoreSettings } from '../types/nss';
 import { formatINR } from '../utils/store';
+import { resolveMerchandiseTab, type MerchandiseTab } from '../utils/homepage';
 import { SafeImage } from '../components/SafeImage';
 import { DataErrorState } from '../components/PageFeedback';
+import { CheckoutCartPage } from './CheckoutCartPage';
 
 export const STORE_CATEGORIES = ['Apparel', 'Accessories', 'Volunteer Kit', 'Stationery'];
 
 export const MerchandisePage: React.FC = () => {
   const { t, pickText } = useI18n();
-  const { addItem } = useMerchandiseCart();
+  const { addItem, itemCount } = useMerchandiseCart();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab: MerchandiseTab = resolveMerchandiseTab(searchParams.get('tab'));
+
   const [products, setProducts] = useState<MerchandiseProduct[]>([]);
   const [storeSettings, setStoreSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [category, setCategory] = useState('ALL');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+
+  const setActiveTab = (tab: MerchandiseTab) => {
+    if (tab === 'shop') {
+      setSearchParams({}, { replace: true });
+    } else {
+      setSearchParams({ tab }, { replace: true });
+    }
+  };
 
   const loadStore = useCallback(async () => {
     setLoading(true);
@@ -59,9 +72,9 @@ export const MerchandisePage: React.FC = () => {
   }, [products, category, search]);
 
   return (
-    <div className="bg-white min-h-[70vh]">
-      <section className="bg-[#14213D] text-white py-12 border-b border-[#1E3158]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col md:flex-row md:items-end justify-between gap-6">
+    <div className="bg-white min-h-[75vh]">
+      <section className="bg-[#14213D] text-white pt-10 pb-6 border-b border-[#1E3158]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-[#D4A017]">
               {t.brand.institutionUpper}
@@ -69,28 +82,94 @@ export const MerchandisePage: React.FC = () => {
             <h1 className="mt-2 font-heading text-3xl sm:text-4xl font-bold text-white">
               {t.store.pageTitle}
             </h1>
-            <p className="mt-3 text-sm sm:text-base text-slate-300 max-w-2xl">
+            <p className="mt-2 text-sm sm:text-base text-slate-300 max-w-2xl">
               {t.store.pageSubtitle}
             </p>
           </div>
-          <Link
-            to="/orders"
-            className="inline-flex items-center gap-2 px-4 py-2.5 border border-white/30 text-white text-xs font-semibold rounded-md hover:bg-white/10 transition-colors whitespace-nowrap self-start md:self-auto"
+
+          {/* Consolidated Store Hub Tabs: Shop Products | My Cart | Track My Order */}
+          <div
+            className="inline-flex flex-wrap items-center gap-1.5 p-1 bg-[#1E3158] rounded-lg"
+            role="tablist"
+            aria-label="Merchandise sections"
           >
-            <PackageSearch className="w-4 h-4" aria-hidden="true" />
-            <span>{t.nav.orders}</span>
-          </Link>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'shop'}
+              onClick={() => setActiveTab('shop')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap ${
+                activeTab === 'shop'
+                  ? 'bg-white text-[#14213D]'
+                  : 'text-slate-200 hover:text-white'
+              }`}
+            >
+              <Store className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{t.store.tabShopProducts}</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'cart' || activeTab === 'checkout'}
+              onClick={() => setActiveTab('cart')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap ${
+                activeTab === 'cart' || activeTab === 'checkout'
+                  ? 'bg-white text-[#14213D]'
+                  : 'text-slate-200 hover:text-white'
+              }`}
+            >
+              <ShoppingCart className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{t.store.tabMyCart}</span>
+              <span
+                className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold tabular-nums ${
+                  activeTab === 'cart' || activeTab === 'checkout'
+                    ? 'bg-[#D71920] text-white'
+                    : 'bg-white/20 text-white'
+                }`}
+              >
+                {itemCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'orders'}
+              onClick={() => setActiveTab('orders')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap ${
+                activeTab === 'orders'
+                  ? 'bg-white text-[#14213D]'
+                  : 'text-slate-200 hover:text-white'
+              }`}
+            >
+              <PackageSearch className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{t.store.tabTrackOrder}</span>
+            </button>
+          </div>
         </div>
       </section>
 
-      {storeSettings.testMode && (
+      {storeSettings.testMode && activeTab !== 'orders' && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2 text-xs text-center">
           {t.store.testModeBanner}
         </div>
       )}
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-        {!storeSettings.storeEnabled ? (
+        {activeTab === 'orders' ? (
+          <CheckoutCartPage
+            mode="orders"
+            embedded
+            onModeChange={(nextMode) => setActiveTab(nextMode)}
+          />
+        ) : activeTab === 'cart' || activeTab === 'checkout' ? (
+          <CheckoutCartPage
+            mode={activeTab === 'checkout' ? 'checkout' : 'cart'}
+            embedded
+            onModeChange={(nextMode) => setActiveTab(nextMode)}
+          />
+        ) : !storeSettings.storeEnabled ? (
           <div className="bg-[#F3F5F7] border border-slate-200 rounded-xl p-10 text-center text-sm text-[#6B7280]">
             The official NSS merchandise store is currently paused by unit administration.
           </div>

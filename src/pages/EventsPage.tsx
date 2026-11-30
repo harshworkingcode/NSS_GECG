@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Calendar as CalendarIcon, Clock, List, MapPin, Users, CheckCircle2 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { useAuth } from '../firebase/AuthContext';
@@ -35,12 +36,19 @@ export const EventsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
+  const [searchParams] = useSearchParams();
+  const targetEventId = searchParams.get('id');
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(false);
     try {
       const evtList = await fetchPublishedEvents();
       setEvents(evtList);
+      if (targetEventId) {
+        const matched = evtList.find((e) => e.id === targetEventId);
+        if (matched) setSelectedEvent(matched);
+      }
       if (user) {
         const portal = await fetchVolunteerPortalData(user.uid);
         setMyRegistrations(portal.registrations);
@@ -52,7 +60,7 @@ export const EventsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, targetEventId]);
 
   useEffect(() => {
     void loadData();

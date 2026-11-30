@@ -1,13 +1,16 @@
 # Security Summary
 
-**Reviewed Files**: 22
-**Issues Resolved**: 7
+**Reviewed Files**: 26
+**Issues Resolved**: 10
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
 |---|---|---|---|---|---|---|
+| Spoofable Client IP in Rate Limiter | `server.ts` | 233 | `resolveClientIp()` manually read the leftmost value of the raw `X-Forwarded-For` header even with `trust proxy = 1` configured, allowing callers to bypass IP-based rate limits by rotating forged headers. | High | Fixed | Updated `resolveClientIp()` to use Express's `trust proxy`-resolved `req.ip` (with `req.socket.remoteAddress` fallback), preventing client header spoofing. |
+| Merchandise Payment Mode & Price Integrity | `firestore.rules` | 1110 | Order creation allowed `'test'` mode orders even when live mode was configured and did not validate live Razorpay token formats or cross-check tracker totals on creation. | High | Fixed | Enforced `storeSettings` `storeEnabled`/`codEnabled`/`testMode` checks, strict Razorpay live `order_`/`pay_`/64-hex signature patterns, and tracker total/status consistency in `firestore.rules` (deployed). |
+| Unvalidated Partner Website Links | `src/pages/HomePage.tsx` | 543 | Collaborator anchor tags rendered `partner.websiteUrl` directly into `href` without validating the URL protocol at render time. | Medium | Fixed | Guarded collaborator `href` rendering with `isSafeUrl()` so only `http:`, `https:`, or relative URLs render as clickable links. |
 | Hidden Team Email Leakage | `src/components/admin/AdminCmsCommsPanels.tsx` | 649 | When an administrator unchecked "Show Email Publicly", the saved `teamMembers` document still wrote the email address into a publicly readable directory collection. | Medium | Fixed | Cleared `email` whenever `showEmailPublicly` is `false` in `AdminTeamPanel` and enforced `data.showEmailPublicly == true \|\| !('email' in data) \|\| data.email == ''` in `firestore.rules`. |
-| Unthrottled Public Submissions & Lookups | `src/firebase/services.ts` | 66 | Public volunteer applications, blood donor pledges, contact messages, tracker lookups, and certificate lookups went directly to Firestore without server-side rate limiting or automated spam filtering. | High | Fixed | Added `POST /api/security/check-submission` in `server.ts` with sliding-window IP rate limits, honeypot inspection, and dwell-time verification across all 5 public endpoints plus hidden honeypot fields on all 3 public forms. |
+| Unthrottled Public Submissions & Lookups | `src/firebase/services.ts` | 66 | Public volunteer applications, blood donor pledges, contact messages, tracker lookups, and certificate lookups went directly to Firestore without server-side rate limiting or automated spam filtering. | High | Fixed | Added `POST /api/security/check-submission` in `server.ts` with sliding-window IP rate limits, honeypot inspection, and dwell-time verification across all public endpoints plus hidden honeypot fields on all 3 public forms. |
 | Unrestricted Bulk PII Exports | `src/components/admin/AdminVolunteersCertificatesPanels.tsx` | 186 | All unit staff roles (including `programme_officer`) could export bulk CSV spreadsheets containing student registration numbers, mobile numbers, emails, and donor contact records. | High | Fixed | Added `canExportSensitiveData(role)` to restrict bulk volunteer PII CSV, blood donor CSV, and participant email column exports strictly to `admin` and `super_admin` roles. |
 | Unverified Email & Idle Sessions | `src/firebase/AuthContext.tsx` | 106 | Protected portals did not automatically enforce `emailVerified` or expire idle signed-in sessions after inactivity. | Medium | Fixed | Added an `emailVerified` gate that immediately signs out unverified accounts and introduced a 30-minute inactivity timeout that clears cached portal session data cleanly. |
 | Missing Storage Security Rules | `storage.rules` | 1 | No Firebase Storage rules file existed to restrict uploaded volunteer documents, avatars, or internal administrative templates. | High | Fixed | Authored `storage.rules` with default-deny fallback, verified-email owner confinement for `/volunteers/{uid}`, public read-only approved assets, size caps, and strict MIME allowlists. |
@@ -125,3 +128,79 @@ Created `validateVolunteerProfileUpdate` (`src/utils/security.ts:137`) and enfor
 
 #### Conclusion
 **Fix Verified** - Malformed profile inputs and unsafe URL schemes are rejected before rendering or persisting.
+
+---
+
+### 5. Rate-Limit Spoofing via `X-Forwarded-For` Header
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Rate-Limit Bypass via Untrusted Proxy Header |
+| Impact | High |
+| Affected File | `server.ts:233` |
+| Test Scenario | Sending 6 rapid `POST /api/security/check-submission` (`action: "contact"`) requests with rotating `X-Forwarded-For: 203.0.113.<N>` headers from the same host. |
+
+#### How It Was Fixed
+Removed manual leftmost parsing of `req.headers['x-forwarded-for']` in `resolveClientIp()` (`server.ts:233`), delegating IP resolution directly to Express's `trust proxy = 1` setting (`req.ip`).
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Request with forged `X-Forwarded-For` arrives at Express (`app.set('trust proxy', 1)`) | Express ignores untrusted leftmost header hops in `req.ip` |
+| 2 | Handler invokes `resolveClientIp(req)` (`server.ts:233`) | Returns consistent `req.ip` bucket key regardless of forged header |
+| 3 | `limiter.checkAndRecord` reaches quota (`server.ts:289`) | **6th Request Blocked with HTTP 429** |
+
+#### Conclusion
+**Fix Verified** - Rotating forged `X-Forwarded-For` headers no longer bypasses rate limiting on public or administrative endpoints.
+
+---
+
+### 6. Merchandise Order Payment Mode & Tracker Consistency Enforcement
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Improper Checkout Mode & Token Validation in Database Rules |
+| Impact | High |
+| Affected File | `firestore.rules:1110` |
+| Test Scenario | Submitting a `merchandiseOrders` document with `paymentMode: "test"` while `storeSettings.testMode == false`, or writing `paymentMode: "live"` with a synthetic `"test_pay_..."` token. |
+
+#### How It Was Fixed
+Extended `merchandiseOrders` creation rules (`firestore.rules:1110-1164`) to inspect `siteContent/storeSettings` (`storeEnabled`, `codEnabled`, `testMode`), require official Razorpay `order_...`/`pay_...`/64-hex signature formats for `'live'` payments, and match `merchandiseOrderTrackers` total and status via `getAfter`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Direct Firestore write attempts to create a `merchandiseOrders` record | Enters `allow create` rule (`firestore.rules:1110`) |
+| 2 | Rule validates `storeSettings` flags and matches live vs. test token format | Synthetic token in `'live'` mode or `'test'` mode while `testMode == false` evaluates `false` |
+| 3 | Cross-collection `getAfter` verifies tracker `totalINR == incoming().totalINR` | **Forged Order Rejected by Firestore Rules** |
+
+#### Conclusion
+**Fix Verified** - Database rules reject mismatched store modes, malformed payment tokens, and inconsistent order totals.
+
+---
+
+### 7. Collaborator External Link Scheme Guard
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unvalidated External Link Scheme |
+| Impact | Medium |
+| Affected File | `src/pages/HomePage.tsx:525` |
+| Test Scenario | Rendering a collaborator entry whose `websiteUrl` contains `"javascript:alert(1)"`. |
+
+#### How It Was Fixed
+Added `isSafeUrl(partner.websiteUrl)` validation inside `HomePage.tsx:525` before rendering `<a href={safeWebsiteUrl}>`, falling back to a non-clickable card when a URL fails protocol validation.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `HomePage` maps `visibleCollaborators` (`src/pages/HomePage.tsx:524`) | Evaluates `isSafeUrl(partner.websiteUrl)` |
+| 2 | `isSafeUrl` checks `http:` / `https:` / relative `/` (`src/utils/validation.ts`) | Rejects `javascript:` and sets `safeWebsiteUrl = ''` |
+| 3 | Conditional JSX renders static `<div>` card without `<a>` tag | **Unsafe Link Neutralized** |
+
+#### Conclusion
+**Fix Verified** - Unsafe URL protocols cannot be rendered as clickable collaborator links.
+

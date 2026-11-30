@@ -38,6 +38,13 @@ export interface TranslationDictionary {
     adminDashboard: string;
     signIn: string;
     signOut: string;
+    menu: string;
+    openMenu: string;
+    closeMenu: string;
+    menuAboutGroup: string;
+    menuProgramsGroup: string;
+    menuResourcesGroup: string;
+    usefulResources: string;
   };
   hero: {
     kicker: string;
@@ -61,6 +68,31 @@ export interface TranslationDictionary {
   };
   home: {
     heroAdminAlt: string;
+    heroPrevSlide: string;
+    heroNextSlide: string;
+    heroSlideLabel: string;
+    objectivesKicker: string;
+    objectivesHeading: string;
+    objectivesSubheading: string;
+    latestEventsHeading: string;
+    seeAllEvents: string;
+    recentActivitiesHeading: string;
+    seeAllActivities: string;
+    viewActivity: string;
+    collaboratorsKicker: string;
+    collaboratorsHeading: string;
+    collaboratorsSubheading: string;
+    collaboratorsEmptyNote: string;
+    blogPreviewHeading: string;
+    blogPreviewSubheading: string;
+    professorsKicker: string;
+    professorsHeading: string;
+    professorsSubheading: string;
+    professorsEditableTitle: string;
+    professorsEditableBody: string;
+    professorsEditableRole: string;
+    profPrevSlide: string;
+    profNextSlide: string;
     introKicker: string;
     introHeading: string;
     introBody: string;
@@ -321,6 +353,10 @@ export interface TranslationDictionary {
     privacyPolicy: string;
     termsConditions: string;
     copyright: string;
+    campusLocation: string;
+    getDirections: string;
+    openInMaps: string;
+    essentialLinks: string;
   };
   common: {
     loading: string;
@@ -445,6 +481,10 @@ export interface TranslationDictionary {
     pinCode: string;
     orderNotes: string;
     paymentMethodTitle: string;
+    tabShopProducts: string;
+    tabMyCart: string;
+    tabTrackOrder: string;
+    proceedToCheckout: string;
   };
 }
 
@@ -487,6 +527,13 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       adminDashboard: 'Admin Console',
       signIn: 'Volunteer Login',
       signOut: 'Sign Out',
+      menu: 'Menu',
+      openMenu: 'Open navigation menu',
+      closeMenu: 'Close navigation menu',
+      menuAboutGroup: 'Institution & Leadership',
+      menuProgramsGroup: 'Initiatives & Impact',
+      menuResourcesGroup: 'Resources & Participation',
+      usefulResources: 'Useful Resources',
     },
     hero: {
       kicker: 'Government Engineering College Godda · Jharkhand, India',
@@ -511,7 +558,38 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
     },
     home: {
       heroAdminAlt: 'Administrative building of Government Engineering College Godda, Jharkhand',
-      introKicker: 'Institutional Mandate',
+      heroPrevSlide: 'Previous campus slide',
+      heroNextSlide: 'Next campus slide',
+      heroSlideLabel: 'Campus highlights gallery',
+      objectivesKicker: 'National Service Scheme · Purpose',
+      objectivesHeading: 'Our Objectives',
+      objectivesSubheading:
+        'Core principles guiding engineering youth at Government Engineering College Godda toward civic duty and community development.',
+      latestEventsHeading: 'Latest Events',
+      seeAllEvents: 'See All Events',
+      recentActivitiesHeading: 'Recent Activities',
+      seeAllActivities: 'See All Activities',
+      viewActivity: 'View Activity',
+      collaboratorsKicker: 'Verified Partnerships',
+      collaboratorsHeading: 'Our Collaborators',
+      collaboratorsSubheading:
+        'Institutional bodies, public health partners, and civic organizations supporting NSS GEC Godda programmes.',
+      collaboratorsEmptyNote:
+        'Verified collaborators and institutional partners will appear here once configured by unit administrators in the CMS.',
+      blogPreviewHeading: 'Blog & Stories',
+      blogPreviewSubheading:
+        'Field reflections, outreach stories, and youth perspectives from NSS GEC Godda.',
+      professorsKicker: 'Faculty & Institutional Guidance',
+      professorsHeading: "Professors' Thoughts & Faculty Messages",
+      professorsSubheading:
+        'Guidance and reflections from Government Engineering College Godda faculty and NSS Programme Officers.',
+      professorsEditableTitle: 'Verified Faculty Messages Ready for Publication',
+      professorsEditableBody:
+        'Authorized faculty quotes, photographs, designations, and department affiliations can be added and managed directly from the Admin Console CMS.',
+      professorsEditableRole: 'Editable via Admin CMS · Faculty & Programme Officers',
+      profPrevSlide: 'Previous faculty message',
+      profNextSlide: 'Next faculty message',
+      introKicker: 'About NSS GEC Godda',
       introHeading: 'Education Through Community Service',
       introBody:
         'The National Service Scheme (NSS) is a Central Sector Scheme of the Government of India, Ministry of Youth Affairs & Sports, enabling college students to develop personality and civic responsibility through sustained community engagement.',
@@ -802,8 +880,8 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       message: 'Message',
       sendButton: 'Send Inquiry',
       sentSuccess: 'Your message has been delivered to the NSS GEC Godda administrative inbox.',
-      mapTitle: 'Campus Location — Godda, Jharkhand',
-      openInMaps: 'Open Location in Google Maps',
+      mapTitle: 'Campus Location — Chatra, Poreyahat, Godda',
+      openInMaps: 'Open in Google Maps',
     },
     footer: {
       quickLinks: 'Quick Links',
@@ -812,6 +890,10 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       privacyPolicy: 'Privacy Policy',
       termsConditions: 'Terms & Conditions',
       copyright: '© 2026 NSS Government Engineering College Godda. All rights reserved.',
+      campusLocation: 'Campus Location',
+      getDirections: 'Get Directions',
+      openInMaps: 'Open in Google Maps',
+      essentialLinks: 'Essential Links',
     },
     common: {
       loading: 'Loading...',
@@ -936,6 +1018,10 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       pinCode: '6-Digit PIN Code',
       orderNotes: 'Delivery Instructions (Optional)',
       paymentMethodTitle: 'Payment Method',
+      tabShopProducts: 'Shop Products',
+      tabMyCart: 'My Cart',
+      tabTrackOrder: 'Track My Order',
+      proceedToCheckout: 'Proceed to Checkout',
     },
   },
   hi: {
@@ -976,6 +1062,13 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       adminDashboard: 'एडमिन डैशबोर्ड',
       signIn: 'स्वयंसेवक लॉगिन',
       signOut: 'लॉग आउट',
+      menu: 'मेनू',
+      openMenu: 'नेविगेशन मेनू खोलें',
+      closeMenu: 'नेविगेशन मेनू बंद करें',
+      menuAboutGroup: 'संस्थान एवं नेतृत्व',
+      menuProgramsGroup: 'गतिविधियाँ एवं पहल',
+      menuResourcesGroup: 'संसाधन एवं सहभागिता',
+      usefulResources: 'उपयोगी संसाधन',
     },
     hero: {
       kicker: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा · झारखंड, भारत',
@@ -1000,7 +1093,38 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
     },
     home: {
       heroAdminAlt: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा, झारखंड का प्रशासनिक भवन',
-      introKicker: 'संस्थागत उद्देश्य',
+      heroPrevSlide: 'पिछली तस्वीर',
+      heroNextSlide: 'अगली तस्वीर',
+      heroSlideLabel: 'परिसर मुख्य झलकियाँ',
+      objectivesKicker: 'राष्ट्रीय सेवा योजना · उद्देश्य',
+      objectivesHeading: 'हमारे उद्देश्य',
+      objectivesSubheading:
+        'राजकीय अभियंत्रण महाविद्यालय गोड्डा के विद्यार्थियों को नागरिक कर्तव्य और सामुदायिक विकास से जोड़ने वाले प्रमुख लक्ष्य।',
+      latestEventsHeading: 'नवीनतम कार्यक्रम',
+      seeAllEvents: 'सभी कार्यक्रम देखें',
+      recentActivitiesHeading: 'हालिया गतिविधियाँ',
+      seeAllActivities: 'सभी गतिविधियाँ देखें',
+      viewActivity: 'गतिविधि देखें',
+      collaboratorsKicker: 'सत्यापित सहयोगी',
+      collaboratorsHeading: 'हमारे सहयोगी संस्थान',
+      collaboratorsSubheading:
+        'एनएसएस जीईसी गोड्डा के अभियानों को सहयोग प्रदान करने वाले संस्थान, स्वास्थ्य केंद्र और सामाजिक संगठन।',
+      collaboratorsEmptyNote:
+        'प्रशासनिक डैशबोर्ड (CMS) में सत्यापित सहयोगी जोड़े जाने के बाद यहाँ उनके लोगो और नाम प्रदर्शित होंगे।',
+      blogPreviewHeading: 'ब्लॉग एवं सेवा कथाएँ',
+      blogPreviewSubheading:
+        'एनएसएस जीईसी गोड्डा से स्वयंसेवक अनुभव, सामुदायिक सेवा कथाएँ और विचार लेख।',
+      professorsKicker: 'संकाय एवं प्राध्यापक मार्गदर्शन',
+      professorsHeading: 'प्राध्यापकों के विचार एवं संदेश',
+      professorsSubheading:
+        'राजकीय अभियंत्रण महाविद्यालय गोड्डा के प्राध्यापकों और एनएसएस कार्यक्रम अधिकारियों के प्रेरक विचार।',
+      professorsEditableTitle: 'सत्यापित प्राध्यापक संदेश प्रकाशन हेतु तैयार',
+      professorsEditableBody:
+        'प्राधिकृत प्राध्यापकों के विचार, छायाचित्र, पदनाम और विभाग विवरण सीधे एडमिन डैशबोर्ड (CMS) से जोड़े एवं संपादित किए जा सकते हैं।',
+      professorsEditableRole: 'एडमिन CMS द्वारा संपादन योग्य · संकाय एवं कार्यक्रम अधिकारी',
+      profPrevSlide: 'पिछला संदेश',
+      profNextSlide: 'अगला संदेश',
+      introKicker: 'एनएसएस जीईसी गोड्डा परिचय',
       introHeading: 'सामुदायिक सेवा के माध्यम से शिक्षा',
       introBody:
         'राष्ट्रीय सेवा योजना (NSS) भारत सरकार के युवा मामले और खेल मंत्रालय की एक केंद्रीय क्षेत्र की योजना है, जो महाविद्यालय के विद्यार्थियों को सतत सामुदायिक सेवा के माध्यम से व्यक्तित्व विकास और नागरिक उत्तरदायित्व का अवसर प्रदान करती है।',
@@ -1291,8 +1415,8 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       message: 'संदेश',
       sendButton: 'संदेश भेजें',
       sentSuccess: 'आपका संदेश एनएसएस जीईसी गोड्डा प्रशासन तक सफलतापूर्वक पहुँच गया है।',
-      mapTitle: 'परिसर मानचित्र — गोड्डा, झारखंड',
-      openInMaps: 'Google Maps में स्थान खोलें',
+      mapTitle: 'परिसर मानचित्र — चतरा, पोड़ैयाहाट, गोड्डा',
+      openInMaps: 'Google Maps में खोलें',
     },
     footer: {
       quickLinks: 'त्वरित लिंक',
@@ -1301,6 +1425,10 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       privacyPolicy: 'गोपनीयता नीति',
       termsConditions: 'नियम एवं शर्तें',
       copyright: '© 2026 एनएसएस राजकीय अभियंत्रण महाविद्यालय गोड्डा। सर्वाधिकार सुरक्षित।',
+      campusLocation: 'परिसर स्थान',
+      getDirections: 'दिशा-निर्देश प्राप्त करें',
+      openInMaps: 'Google Maps में खोलें',
+      essentialLinks: 'आवश्यक लिंक',
     },
     common: {
       loading: 'लोड हो रहा है...',
@@ -1425,6 +1553,10 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       pinCode: '6 अंकों का पिन कोड',
       orderNotes: 'वितरण निर्देश (वैकल्पिक)',
       paymentMethodTitle: 'भुगतान का माध्यम',
+      tabShopProducts: 'उत्पाद देखें',
+      tabMyCart: 'मेरा कार्ट',
+      tabTrackOrder: 'ऑर्डर ट्रैक करें',
+      proceedToCheckout: 'चेकआउट पर जाएँ',
     },
   },
 };

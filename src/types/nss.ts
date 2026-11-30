@@ -522,3 +522,73 @@ export interface MerchandiseOrderTracker {
   trackingNote?: string;
 }
 
+export interface HeroSlideItem {
+  id: string;
+  imageUrl: string;
+  altText: string;
+  altTextHi?: string;
+  focalPoint?: 'center' | 'top';
+  displayOrder: number;
+  active: boolean;
+}
+
+export type ObjectiveIconKey =
+  | 'community'
+  | 'needs'
+  | 'civic'
+  | 'knowledge'
+  | 'leadership'
+  | 'democracy'
+  | 'outreach';
+
+export interface NssObjectiveItem {
+  id: string;
+  icon: ObjectiveIconKey;
+  title: string;
+  titleHi: string;
+  description: string;
+  descriptionHi: string;
+  displayOrder: number;
+}
+
+export interface CollaboratorItem {
+  id: string;
+  name: string;
+  nameHi?: string;
+  logoUrl: string;
+  websiteUrl?: string;
+  displayOrder: number;
+  active: boolean;
+}
+
+export interface ProfessorMessageItem {
+  id: string;
+  fullName: string;
+  designation: string;
+  designationHi?: string;
+  department: string;
+  departmentHi?: string;
+  photoUrl: string;
+  quote: string;
+  quoteHi?: string;
+  displayOrder: number;
+  published: boolean;
+}
+
+export interface HeroSlidesDoc {
+  slides: HeroSlideItem[];
+}
+
+export interface ObjectivesDoc {
+  items: NssObjectiveItem[];
+}
+
+export interface CollaboratorsDoc {
+  items: CollaboratorItem[];
+}
+
+export interface ProfessorMessagesDoc {
+  items: ProfessorMessageItem[];
+}
+
+

@@ -28,18 +28,19 @@ interface InstitutionalBrandLockupProps {
   collegeLogoUrl?: string;
   darkSurface?: boolean;
   compact?: boolean;
+  variant?: 'header' | 'footer';
 }
 
 /**
- * Renders the mandatory dual institutional emblem lockup:
- * Official NSS Logo first -> translucent vertical divider -> College Logo,
- * paired with unstretched institutional typography.
+ * Renders the official dual institutional lockup:
+ * [ NSS LOGO ] [ COLLEGE LOGO ] | National Service Scheme / Government Engineering College Godda
  */
 export const InstitutionalBrandLockup: React.FC<InstitutionalBrandLockupProps> = ({
   nssLogoUrl,
   collegeLogoUrl,
   darkSurface = false,
   compact = false,
+  variant = 'header',
 }) => {
   const nssSrc =
     nssLogoUrl && nssLogoUrl.trim() && isSafeUrl(nssLogoUrl) ? nssLogoUrl.trim() : OFFICIAL_NSS_LOGO;
@@ -48,39 +49,56 @@ export const InstitutionalBrandLockup: React.FC<InstitutionalBrandLockupProps> =
       ? collegeLogoUrl.trim()
       : OFFICIAL_COLLEGE_LOGO;
 
-  const logoSize = compact ? 'w-8 h-8' : 'w-7 h-7 sm:w-10 sm:h-10';
-  const dividerClass = darkSurface ? 'bg-white/30' : 'bg-slate-300/75';
+  const isHeader = variant === 'header';
+  const logoSize = isHeader
+    ? 'w-9 h-9 sm:w-10 sm:h-10 md:w-9 md:h-9 lg:w-11 lg:h-11'
+    : compact
+    ? 'w-9 h-9'
+    : 'w-9 h-9 sm:w-10 sm:h-10';
+  const dividerClass = darkSurface ? 'bg-white/30' : 'bg-slate-300';
   const primaryText = darkSurface ? 'text-white' : 'text-[#14213D]';
-  const secondaryText = darkSurface ? 'text-slate-200' : 'text-[#D71920]';
+  const secondaryText = darkSurface ? 'text-slate-300' : 'text-[#4B5563]';
 
   return (
-    <div className="flex items-center gap-2 sm:gap-3 min-w-0 max-w-full">
+    <div className="flex items-center gap-2 sm:gap-2.5 lg:gap-3 min-w-0 max-w-full">
       <div className="inline-flex items-center gap-1.5 sm:gap-2 shrink-0">
         <img
           src={nssSrc}
-          alt="National Service Scheme (NSS) Emblem"
+          alt="National Service Scheme (NSS) Logo"
           referrerPolicy="no-referrer"
           className={`${logoSize} object-contain rounded-full bg-white p-0.5 shrink-0`}
         />
-        <span className={`w-px h-6 sm:h-7 ${dividerClass} shrink-0`} aria-hidden="true" />
         <img
           src={collegeSrc}
-          alt="Government Engineering College Godda Emblem"
+          alt="Government Engineering College Godda Logo"
           referrerPolicy="no-referrer"
           className={`${logoSize} object-contain rounded-full bg-white p-0.5 shrink-0`}
         />
       </div>
 
-      <div className="min-w-0 flex-1 leading-[1.18]">
+      <span
+        className={`w-px ${isHeader ? 'h-8 sm:h-9 lg:h-10' : 'h-8'} ${dividerClass} shrink-0`}
+        aria-hidden="true"
+      />
+
+      <div className="min-w-0 flex-1 leading-tight">
         <p
-          className={`font-heading text-[10px] sm:text-xs font-bold tracking-tight break-words ${primaryText}`}
+          className={`font-heading ${
+            isHeader
+              ? 'text-[15px] sm:text-base md:text-[15px] lg:text-[19px] xl:text-[20px] font-bold'
+              : 'text-sm font-semibold'
+          } tracking-tight ${primaryText} truncate sm:whitespace-normal`}
         >
-          GOVERNMENT ENGINEERING COLLEGE GODDA
+          National Service Scheme
         </p>
         <p
-          className={`text-[9.5px] sm:text-[11px] font-semibold tracking-wide break-words ${secondaryText}`}
+          className={`${
+            isHeader
+              ? 'text-[11px] sm:text-xs md:text-[11px] lg:text-[13px]'
+              : 'text-xs'
+          } font-medium ${secondaryText} truncate sm:whitespace-normal`}
         >
-          NATIONAL SERVICE SCHEME (NSS)
+          Government Engineering College Godda
         </p>
       </div>
     </div>
