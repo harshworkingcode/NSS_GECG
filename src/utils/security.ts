@@ -7,7 +7,9 @@ export type RateLimitAction =
   | 'track_application'
   | 'verify_certificate'
   | 'admin_login'
-  | 'admin_password_reset';
+  | 'admin_password_reset'
+  | 'merchandise_order'
+  | 'track_order';
 
 export interface RateLimitPolicy {
   maxRequests: number;
@@ -22,6 +24,8 @@ export const RATE_LIMIT_POLICIES: Record<RateLimitAction, RateLimitPolicy> = {
   verify_certificate: { maxRequests: 25, windowMs: 5 * 60 * 1000 },
   admin_login: { maxRequests: 12, windowMs: 15 * 60 * 1000 },
   admin_password_reset: { maxRequests: 5, windowMs: 15 * 60 * 1000 },
+  merchandise_order: { maxRequests: 10, windowMs: 15 * 60 * 1000 },
+  track_order: { maxRequests: 25, windowMs: 5 * 60 * 1000 },
 };
 
 export interface RateLimitDecision {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useI18n } from '../i18n/I18nContext';
-import { NssEmblem } from './NssEmblem';
+import { InstitutionalBrandLockup } from './NssEmblem';
 import type { SiteContactInfo, SiteSettings } from '../types/nss';
 import { isSafeUrl } from '../utils/validation';
 
@@ -18,44 +18,36 @@ export const Footer: React.FC<FooterProps> = ({ settings, contact }) => {
 
   return (
     <footer className="bg-[#14213D] text-white border-t border-[#1E3158]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-14">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
-          {/* Brand Summary */}
-          <div>
-            <div className="flex items-center gap-3">
-              <NssEmblem logoUrl={settings.officialLogoUrl} size="md" />
-              <div>
-                <p className="font-heading text-lg font-bold text-white leading-tight">
-                  {t.brand.shortTitle}
-                </p>
-                <p className="text-xs text-slate-300 mt-0.5">{t.brand.motto}</p>
-              </div>
-            </div>
+          {/* Institutional Identity */}
+          <div className="min-w-0">
+            <InstitutionalBrandLockup
+              nssLogoUrl={settings.officialLogoUrl}
+              collegeLogoUrl={settings.collegeSealUrl}
+              darkSurface
+              compact
+            />
             <p className="mt-4 text-sm text-slate-300 leading-relaxed">
               {pickText(contact.institutionName, contact.institutionNameHi)}
             </p>
-            <p className="mt-3 text-xs text-[#D4A017] font-medium">
-              {t.brand.footerStatement}
+            <p className="mt-2.5 text-xs text-[#D4A017] font-semibold tracking-wide">
+              {t.brand.motto} · {t.brand.footerStatement}
             </p>
-            {!settings.officialLogoUrl && (
-              <p className="mt-3 text-[11px] text-slate-300">
-                {t.brand.logoPlaceholderNote}
-              </p>
-            )}
           </div>
 
-          {/* Quick Links */}
+          {/* Quick Navigation */}
           <div>
             <h3 className="font-heading text-sm font-semibold text-white mb-4">
               {t.footer.quickLinks}
             </h3>
             <ul className="space-y-2.5 text-sm text-slate-300">
-              <li><Link to="/about-nss" className="hover:text-white transition-colors">{t.nav.aboutNss}</Link></li>
-              <li><Link to="/about-unit" className="hover:text-white transition-colors">{t.nav.aboutUnit}</Link></li>
+              <li><Link to="/about" className="hover:text-white transition-colors">{t.nav.about}</Link></li>
               <li><Link to="/activities" className="hover:text-white transition-colors">{t.nav.activities}</Link></li>
               <li><Link to="/events" className="hover:text-white transition-colors">{t.nav.events}</Link></li>
-              <li><Link to="/team" className="hover:text-white transition-colors">{t.nav.team}</Link></li>
-              <li><Link to="/notices" className="hover:text-white transition-colors">{t.nav.notices}</Link></li>
+              <li><Link to="/blog" className="hover:text-white transition-colors">{t.nav.blog}</Link></li>
+              <li><Link to="/faqs" className="hover:text-white transition-colors">{t.nav.faqs}</Link></li>
+              <li><Link to="/merchandise" className="hover:text-white transition-colors">{t.nav.merchandise}</Link></li>
             </ul>
           </div>
 
@@ -69,8 +61,8 @@ export const Footer: React.FC<FooterProps> = ({ settings, contact }) => {
               <li><Link to="/volunteer" className="hover:text-white transition-colors">{t.nav.volunteerPortal}</Link></li>
               <li><Link to="/certificate-verify" className="hover:text-white transition-colors">{t.nav.verifyCertificate}</Link></li>
               <li><Link to="/blood-donation" className="hover:text-white transition-colors">{t.nav.bloodDonation}</Link></li>
-              <li><Link to="/gallery" className="hover:text-white transition-colors">{t.nav.gallery}</Link></li>
-              <li><Link to="/achievements" className="hover:text-white transition-colors">{t.nav.achievements}</Link></li>
+              <li><Link to="/notices" className="hover:text-white transition-colors">{t.nav.notices}</Link></li>
+              <li><Link to="/orders" className="hover:text-white transition-colors">{t.nav.orders}</Link></li>
             </ul>
           </div>
 

@@ -839,18 +839,37 @@ export const AdminContentPanel: React.FC<{
     <form onSubmit={saveAll} className="space-y-6">
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <h3 className="font-heading text-base font-semibold text-[#14213D]">
-          Official Branding & Announcement Bar
+          Official Branding, Hero Copy &amp; Announcement Bar
         </h3>
-        <div className="flex items-center gap-4">
-          <NssEmblem logoUrl={setForm.officialLogoUrl} size="lg" showPlaceholderCaption />
-          <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="flex items-center gap-3 shrink-0">
+            <NssEmblem logoUrl={setForm.officialLogoUrl} size="lg" />
+            {setForm.collegeSealUrl && (
+              <img
+                src={setForm.collegeSealUrl}
+                alt="College crest preview"
+                className="w-12 h-12 object-contain border border-slate-200 rounded-lg p-1 bg-white"
+              />
+            )}
+          </div>
+          <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold text-[#14213D] mb-1">Official NSS Logo URL</label>
               <input
                 type="text"
                 value={setForm.officialLogoUrl || ''}
                 onChange={(e) => setSetForm({ ...setForm, officialLogoUrl: e.target.value })}
-                placeholder="https://... (leave empty for placeholder)"
+                placeholder="/assets/aistudio/image_603871f0.png"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">GEC Godda Seal URL</label>
+              <input
+                type="text"
+                value={setForm.collegeSealUrl || ''}
+                onChange={(e) => setSetForm({ ...setForm, collegeSealUrl: e.target.value })}
+                placeholder="/assets/aistudio/image_4b31e493.png"
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
               />
             </div>
@@ -860,10 +879,52 @@ export const AdminContentPanel: React.FC<{
                 type="text"
                 value={setForm.announcementLink || ''}
                 onChange={(e) => setSetForm({ ...setForm, announcementLink: e.target.value })}
-                placeholder="/notices or /events"
+                placeholder="/resources or /events"
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
               />
             </div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Title (English)</label>
+            <input
+              type="text"
+              value={setForm.heroTitle || ''}
+              onChange={(e) => setSetForm({ ...setForm, heroTitle: e.target.value })}
+              placeholder="Leave blank to use default dictionary title"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Title (Hindi)</label>
+            <input
+              type="text"
+              value={setForm.heroTitleHi || ''}
+              onChange={(e) => setSetForm({ ...setForm, heroTitleHi: e.target.value })}
+              placeholder="मुख्य शीर्षक (हिंदी)"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Subtitle (English)</label>
+            <input
+              type="text"
+              value={setForm.heroSubtitle || ''}
+              onChange={(e) => setSetForm({ ...setForm, heroSubtitle: e.target.value })}
+              placeholder="Leave blank to use default subtitle"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Subtitle (Hindi)</label>
+            <input
+              type="text"
+              value={setForm.heroSubtitleHi || ''}
+              onChange={(e) => setSetForm({ ...setForm, heroSubtitleHi: e.target.value })}
+              placeholder="उपशीर्षक (हिंदी)"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
           </div>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

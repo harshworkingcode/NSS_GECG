@@ -380,3 +380,145 @@ export interface VolunteerNotification {
   read: boolean;
   createdAt?: unknown;
 }
+
+export type BlogPublishStatus = 'Draft' | 'Published' | 'Scheduled';
+
+export interface BlogPost {
+  id: string;
+  slug: string;
+  title: string;
+  titleHi?: string;
+  excerpt: string;
+  excerptHi?: string;
+  content: string;
+  contentHi?: string;
+  category: string;
+  coverImage?: string;
+  authorName: string;
+  authorRole?: string;
+  publishedDate: string;
+  scheduledPublishAt?: string;
+  readingTimeMinutes: number;
+  seoTitle?: string;
+  seoDescription?: string;
+  publishStatus: BlogPublishStatus;
+  featured: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface FaqItem {
+  id: string;
+  question: string;
+  questionHi?: string;
+  answer: string;
+  answerHi?: string;
+  category: string;
+  displayOrder: number;
+  publishStatus: 'Published' | 'Draft';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type MerchandiseOrderStatus =
+  | 'Pending'
+  | 'Confirmed'
+  | 'Processing'
+  | 'Shipped'
+  | 'Delivered'
+  | 'Cancelled';
+
+export type MerchandisePaymentStatus =
+  | 'Unpaid'
+  | 'Pending Verification'
+  | 'Paid (Verified)'
+  | 'COD Pending'
+  | 'COD Collected'
+  | 'Failed'
+  | 'Refunded';
+
+export interface MerchandiseProduct {
+  id: string;
+  slug: string;
+  name: string;
+  nameHi?: string;
+  category: string;
+  description: string;
+  descriptionHi?: string;
+  images: string[];
+  priceINR: number;
+  sizes: string[];
+  colors: string[];
+  variantStock?: Record<string, number>;
+  totalStock: number;
+  active: boolean;
+  featured: boolean;
+  allowCod: boolean;
+  badgeText?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StoreSettings {
+  storeEnabled: boolean;
+  testMode: boolean;
+  codEnabled: boolean;
+  shippingFeeINR: number;
+  freeShippingThresholdINR: number;
+  supportEmail: string;
+  supportPhone: string;
+}
+
+export interface MerchandiseOrderItem {
+  productId: string;
+  productName: string;
+  size: string;
+  color: string;
+  quantity: number;
+  unitPriceINR: number;
+  lineTotalINR: number;
+  imageUrl?: string;
+}
+
+export interface MerchandiseOrder {
+  id: string;
+  orderNumber: string;
+  customerUid?: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  addressLine: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  notes?: string;
+  items: MerchandiseOrderItem[];
+  subtotalINR: number;
+  shippingINR: number;
+  totalINR: number;
+  paymentMethod: 'razorpay' | 'cod';
+  paymentStatus: MerchandisePaymentStatus;
+  paymentMode: 'test' | 'live' | 'cod';
+  paymentOrderId?: string;
+  paymentId?: string;
+  paymentSignature?: string;
+  orderStatus: MerchandiseOrderStatus;
+  trackingCarrier?: string;
+  trackingNote?: string;
+  pricingVerifiedByServer: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface MerchandiseOrderTracker {
+  orderNumber: string;
+  customerInitials: string;
+  orderStatus: MerchandiseOrderStatus;
+  paymentStatus: MerchandisePaymentStatus;
+  totalINR: number;
+  itemCount: number;
+  submittedDate: string;
+  trackingCarrier?: string;
+  trackingNote?: string;
+}
+

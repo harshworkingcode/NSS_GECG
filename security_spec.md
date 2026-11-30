@@ -42,3 +42,6 @@
 12. **Email Spoof Admin Bypass (`admins`)**: User with unverified email (`email_verified == false`) attempts admin write.
 13. **Hidden Team Email Leak (`teamMembers`)**: Staff attempts to write `email` while `showEmailPublicly == false`.
 14. **Bot Flood / Honeypot Fill (`/api/security/check-submission`)**: Automated script submits filled honeypot or exceeds IP burst threshold.
+15. **Merchandise Order Tampering (`merchandiseOrders`)**: Buyer submits spoofed `orderStatus: 'Delivered'`, marks a COD order as `'Paid (Verified)'`, or bypasses server-side price/stock verification (`/api/merchandise/validate-order`).
+16. **Order PII Enumeration (`merchandiseOrders` / `merchandiseOrderTrackers`)**: Public visitor runs `getDocs(collection(db, 'merchandiseOrders'))` or `getDocs(collection(db, 'merchandiseOrderTrackers'))`; only owning verified users or staff can read full order PII, and `merchandiseOrderTrackers` denies public `list` queries.
+

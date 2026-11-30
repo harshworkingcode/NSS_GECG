@@ -24,7 +24,7 @@ export interface StaticRouteSeoEntry {
   ogType?: 'website' | 'article';
 }
 
-export const DEFAULT_OG_IMAGE_PATH = '/src/assets/images/hero_nss_service_1795836423855.jpg';
+export const DEFAULT_OG_IMAGE_PATH = '/assets/aistudio/image_bccddb1c.png';
 
 export const NOINDEX_ROUTES: ReadonlySet<string> = new Set([
   '/admin',
@@ -32,6 +32,9 @@ export const NOINDEX_ROUTES: ReadonlySet<string> = new Set([
   '/admin/dashboard',
   '/admin/forgot-password',
   '/volunteer',
+  '/cart',
+  '/checkout',
+  '/orders',
 ]);
 
 export const PUBLIC_INDEXABLE_ROUTES: readonly StaticRouteSeoEntry[] = [
@@ -48,6 +51,21 @@ export const PUBLIC_INDEXABLE_ROUTES: readonly StaticRouteSeoEntry[] = [
       title: 'एनएसएस जीईसी गोड्डा — राष्ट्रीय सेवा योजना, झारखंड',
       description:
         'राजकीय अभियंत्रण महाविद्यालय गोड्डा की आधिकारिक एनएसएस इकाई। स्वयंसेवक बनें, सामुदायिक कार्यक्रम देखें और प्रमाणपत्र सत्यापित करें।',
+    },
+  },
+  {
+    path: '/about',
+    changefreq: 'monthly',
+    priority: '0.85',
+    en: {
+      title: 'About NSS GEC Godda — Mission, Unit & Leadership',
+      description:
+        'Explore the National Service Scheme mission, motto Not Me But You, GEC Godda unit structure, objectives, and our official leadership directory.',
+    },
+    hi: {
+      title: 'परिचय — एनएसएस जीईसी गोड्डा | लक्ष्य, इकाई एवं नेतृत्व',
+      description:
+        'राष्ट्रीय सेवा योजना के लक्ष्य, आदर्श वाक्य मैं नहीं बल्कि आप, जीईसी गोड्डा इकाई की संरचना, उद्देश्यों और नेतृत्व टीम के बारे में जानें।',
     },
   },
   {
@@ -123,6 +141,81 @@ export const PUBLIC_INDEXABLE_ROUTES: readonly StaticRouteSeoEntry[] = [
       title: 'आगामी कार्यक्रम एवं शिविर अनुसूची | एनएसएस जीईसी गोड्डा',
       description:
         'एनएसएस जीईसी गोड्डा के आगामी कार्यक्रमों, विशेष शिविर अनुसूची, पात्रता निर्देशों और स्वयंसेवक पंजीकरण की अंतिम तिथियों की जानकारी देखें।',
+    },
+  },
+  {
+    path: '/community',
+    changefreq: 'weekly',
+    priority: '0.85',
+    en: {
+      title: 'Community Engagement & Volunteer Hub | NSS GEC Godda',
+      description:
+        'Join NSS GEC Godda as a student volunteer, pledge for voluntary blood donation, and participate in rural outreach and youth service initiatives.',
+    },
+    hi: {
+      title: 'समुदाय एवं स्वयंसेवक सहभागिता | एनएसएस जीईसी गोड्डा',
+      description:
+        'छात्र स्वयंसेवक के रूप में एनएसएस जीईसी गोड्डा से जुड़ें, स्वैच्छिक रक्तदान संकल्प दर्ज करें और सामुदायिक सेवा अभियानों में भाग लें।',
+    },
+  },
+  {
+    path: '/resources',
+    changefreq: 'daily',
+    priority: '0.85',
+    en: {
+      title: 'Resources — Notices, Blog, FAQs & Verify | NSS GEC Godda',
+      description:
+        'Access official NSS GEC Godda notices, circulars, institutional blog stories, volunteer FAQs, and online certificate verification tools in one place.',
+    },
+    hi: {
+      title: 'संसाधन — सूचनाएँ, ब्लॉग, प्रश्न एवं सत्यापन | एनएसएस जीईसी गोड्डा',
+      description:
+        'एक ही स्थान पर एनएसएस जीईसी गोड्डा की आधिकारिक सूचनाएँ, परिपत्र, ब्लॉग लेख, सामान्य प्रश्न और ऑनलाइन प्रमाणपत्र सत्यापन सेवाएँ प्राप्त करें।',
+    },
+  },
+  {
+    path: '/blog',
+    changefreq: 'weekly',
+    priority: '0.8',
+    en: {
+      title: 'NSS Stories, Field Notes & Blog | NSS GEC Godda',
+      description:
+        'Read stories from special camps, youth social leadership reflections, campus sustainability highlights, and student voices from NSS GEC Godda.',
+    },
+    hi: {
+      title: 'एनएसएस ब्लॉग एवं सेवा कथाएँ | एनएसएस जीईसी गोड्डा',
+      description:
+        'एनएसएस जीईसी गोड्डा के विशेष शिविरों, युवा नेतृत्व, परिसर हरियाली और सामुदायिक सेवा अनुभवों पर आधारित लेख एवं कहानियाँ पढ़ें।',
+    },
+  },
+  {
+    path: '/faqs',
+    changefreq: 'monthly',
+    priority: '0.7',
+    en: {
+      title: 'Frequently Asked Questions (FAQs) | NSS GEC Godda',
+      description:
+        'Find clear answers about NSS GEC Godda membership, volunteer registration, service hours, certificates, camps, and official unit merchandise orders.',
+    },
+    hi: {
+      title: 'सामान्यतः पूछे जाने वाले प्रश्न (FAQ) | एनएसएस जीईसी गोड्डा',
+      description:
+        'एनएसएस जीईसी गोड्डा सदस्यता, पंजीकरण, सेवा घंटे, प्रमाणपत्र, शिविर और आधिकारिक मर्चेंडाइज ऑर्डर से संबंधित प्रश्नों के उत्तर प्राप्त करें।',
+    },
+  },
+  {
+    path: '/merchandise',
+    changefreq: 'weekly',
+    priority: '0.8',
+    en: {
+      title: 'Official NSS GEC Godda Merchandise Store | Shop',
+      description:
+        'Browse official NSS Government Engineering College Godda apparel, badges, and volunteer kits in INR with transparent stock and order tracking.',
+    },
+    hi: {
+      title: 'आधिकारिक एनएसएस जीईसी गोड्डा स्टोर | मर्चेंडाइज',
+      description:
+        'एनएसएस राजकीय अभियंत्रण महाविद्यालय गोड्डा के आधिकारिक परिधान, बैज और स्वयंसेवक किट पारदर्शी स्टॉक एवं ऑर्डर ट्रैकिंग के साथ देखें।',
     },
   },
   {
@@ -299,7 +392,7 @@ export function resolveRouteSeo(
   const normalizedPath = normalizePathname(pathname);
 
   if (NOINDEX_ROUTES.has(normalizedPath)) {
-    const adminTitles: Record<string, { title: string; description: string }> = {
+    const restrictedTitles: Record<string, { title: string; description: string }> = {
       '/admin': {
         title: 'Admin Dashboard — Staff Portal | NSS GEC Godda',
         description: 'Restricted administrative console for authorized NSS GEC Godda Programme Officers and staff coordinators.',
@@ -316,8 +409,20 @@ export function resolveRouteSeo(
         title: 'Reset Admin Password | NSS GEC Godda',
         description: 'Password recovery page for authorized NSS GEC Godda administrators.',
       },
+      '/cart': {
+        title: 'Shopping Cart — NSS Merchandise | NSS GEC Godda',
+        description: 'Review selected official NSS GEC Godda merchandise items before checkout.',
+      },
+      '/checkout': {
+        title: 'Checkout — Official NSS Store | NSS GEC Godda',
+        description: 'Complete shipping address and payment verification for your official NSS GEC Godda order.',
+      },
+      '/orders': {
+        title: 'Track Merchandise Order | NSS GEC Godda',
+        description: 'Track official NSS GEC Godda merchandise order fulfillment and payment status.',
+      },
     };
-    const meta = adminTitles[normalizedPath] || {
+    const meta = restrictedTitles[normalizedPath] || {
       title: 'Volunteer Portal — Member Workspace | NSS GEC Godda',
       description: 'Authenticated volunteer portal for logging service hours, tracking event attendance, and accessing NSS certificates.',
     };
@@ -342,6 +447,38 @@ export function resolveRouteSeo(
           : 'Detailed community service activity report, attendance summary, and field highlights from NSS Government Engineering College Godda.',
       canonicalPath: normalizedPath,
       ogType: 'article',
+      robots: 'index, follow',
+      image: overrides?.image?.trim() || DEFAULT_OG_IMAGE_PATH,
+    };
+  }
+
+  if (normalizedPath.startsWith('/blog/') && normalizedPath.length > '/blog/'.length) {
+    const cleanTitle = overrides?.title?.trim();
+    const cleanDesc = overrides?.description?.trim();
+    return {
+      title: cleanTitle ? `${cleanTitle} | NSS GEC Godda Blog` : 'NSS Field Story | NSS GEC Godda',
+      description:
+        cleanDesc && cleanDesc.length >= 20
+          ? cleanDesc.slice(0, 160)
+          : 'Editorial field story and youth community leadership insights from NSS Government Engineering College Godda.',
+      canonicalPath: normalizedPath,
+      ogType: 'article',
+      robots: 'index, follow',
+      image: overrides?.image?.trim() || DEFAULT_OG_IMAGE_PATH,
+    };
+  }
+
+  if (normalizedPath.startsWith('/merchandise/') && normalizedPath.length > '/merchandise/'.length) {
+    const cleanTitle = overrides?.title?.trim();
+    const cleanDesc = overrides?.description?.trim();
+    return {
+      title: cleanTitle ? `${cleanTitle} | NSS GEC Godda Store` : 'NSS Merchandise | NSS GEC Godda',
+      description:
+        cleanDesc && cleanDesc.length >= 20
+          ? cleanDesc.slice(0, 160)
+          : 'Official NSS GEC Godda institutional apparel and volunteer gear with transparent pricing and stock.',
+      canonicalPath: normalizedPath,
+      ogType: 'website',
       robots: 'index, follow',
       image: overrides?.image?.trim() || DEFAULT_OG_IMAGE_PATH,
     };

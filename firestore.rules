@@ -492,6 +492,153 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidBlogPost(data) {
+      return data.keys().hasAll([
+          'slug', 'title', 'excerpt', 'content', 'category', 'authorName',
+          'publishedDate', 'readingTimeMinutes', 'publishStatus', 'featured',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'title', 'titleHi', 'excerpt', 'excerptHi', 'content', 'contentHi',
+          'category', 'coverImage', 'authorName', 'authorRole', 'publishedDate',
+          'scheduledPublishAt', 'readingTimeMinutes', 'seoTitle', 'seoDescription',
+          'publishStatus', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 140 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && (!('titleHi' in data) || (data.titleHi is string && data.titleHi.size() <= 240))
+        && data.excerpt is string && data.excerpt.size() >= 2 && data.excerpt.size() <= 500
+        && (!('excerptHi' in data) || (data.excerptHi is string && data.excerptHi.size() <= 600))
+        && data.content is string && data.content.size() >= 5 && data.content.size() <= 20000
+        && (!('contentHi' in data) || (data.contentHi is string && data.contentHi.size() <= 22000))
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && (!('coverImage' in data) || isSafeHttpOrRelativeUrl(data.coverImage))
+        && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 120
+        && (!('authorRole' in data) || (data.authorRole is string && data.authorRole.size() <= 120))
+        && data.publishedDate is string && data.publishedDate.size() <= 30
+        && (!('scheduledPublishAt' in data) || (data.scheduledPublishAt is string && data.scheduledPublishAt.size() <= 40))
+        && data.readingTimeMinutes is number && data.readingTimeMinutes >= 1 && data.readingTimeMinutes <= 120
+        && (!('seoTitle' in data) || (data.seoTitle is string && data.seoTitle.size() <= 120))
+        && (!('seoDescription' in data) || (data.seoDescription is string && data.seoDescription.size() <= 200))
+        && data.publishStatus in ['Draft', 'Published', 'Scheduled']
+        && data.featured is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFaqItem(data) {
+      return data.keys().hasAll(['question', 'answer', 'category', 'displayOrder', 'publishStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['question', 'questionHi', 'answer', 'answerHi', 'category', 'displayOrder', 'publishStatus', 'createdAt', 'updatedAt'])
+        && data.question is string && data.question.size() >= 3 && data.question.size() <= 300
+        && (!('questionHi' in data) || (data.questionHi is string && data.questionHi.size() <= 350))
+        && data.answer is string && data.answer.size() >= 3 && data.answer.size() <= 4000
+        && (!('answerHi' in data) || (data.answerHi is string && data.answerHi.size() <= 4500))
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && data.displayOrder is number && data.displayOrder >= 0 && data.displayOrder <= 1000
+        && data.publishStatus in ['Published', 'Draft']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMerchandiseProduct(data) {
+      return data.keys().hasAll([
+          'slug', 'name', 'category', 'description', 'priceINR',
+          'sizes', 'colors', 'totalStock', 'active', 'featured', 'allowCod',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'name', 'nameHi', 'category', 'description', 'descriptionHi',
+          'images', 'priceINR', 'sizes', 'colors', 'variantStock', 'totalStock',
+          'active', 'featured', 'allowCod', 'badgeText', 'createdAt', 'updatedAt'
+        ])
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 140 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && (!('nameHi' in data) || (data.nameHi is string && data.nameHi.size() <= 200))
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 80
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 4000
+        && (!('descriptionHi' in data) || (data.descriptionHi is string && data.descriptionHi.size() <= 4500))
+        && (!('images' in data) || (data.images is list && data.images.size() <= 10 && (data.images.size() == 0 || isSafeHttpOrRelativeUrl(data.images[0]))))
+        && data.priceINR is number && data.priceINR >= 1 && data.priceINR <= 50000
+        && data.sizes is list && data.sizes.size() >= 1 && data.sizes.size() <= 12 && data.sizes[0] is string
+        && data.colors is list && data.colors.size() >= 1 && data.colors.size() <= 12 && data.colors[0] is string
+        && (!('variantStock' in data) || data.variantStock is map)
+        && data.totalStock is number && data.totalStock >= 0 && data.totalStock <= 100000
+        && data.active is bool
+        && data.featured is bool
+        && data.allowCod is bool
+        && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 60))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMerchandiseOrder(data) {
+      return data.keys().hasAll([
+          'orderNumber', 'customerName', 'customerEmail', 'customerPhone',
+          'addressLine', 'city', 'state', 'pinCode', 'items',
+          'subtotalINR', 'shippingINR', 'totalINR', 'paymentMethod',
+          'paymentStatus', 'paymentMode', 'orderStatus', 'pricingVerifiedByServer',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderNumber', 'customerUid', 'customerName', 'customerEmail', 'customerPhone',
+          'addressLine', 'city', 'state', 'pinCode', 'notes', 'items',
+          'subtotalINR', 'shippingINR', 'totalINR', 'paymentMethod',
+          'paymentStatus', 'paymentMode', 'paymentOrderId', 'paymentId', 'paymentSignature',
+          'orderStatus', 'trackingCarrier', 'trackingNote', 'pricingVerifiedByServer',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orderNumber) && data.orderNumber.size() <= 64
+        && (!('customerUid' in data) || (data.customerUid is string && data.customerUid.size() <= 128))
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 120
+        && isValidEmail(data.customerEmail)
+        && data.customerPhone is string && data.customerPhone.size() >= 10 && data.customerPhone.size() <= 20
+        && data.addressLine is string && data.addressLine.size() >= 5 && data.addressLine.size() <= 300
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+        && data.state is string && data.state.size() >= 2 && data.state.size() <= 80
+        && data.pinCode is string && data.pinCode.size() >= 6 && data.pinCode.size() <= 12 && data.pinCode.matches('^[0-9]{6}$')
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 30 && data.items[0] is map
+        && data.subtotalINR is number && data.subtotalINR >= 1 && data.subtotalINR <= 500000
+        && data.shippingINR is number && data.shippingINR >= 0 && data.shippingINR <= 10000
+        && data.totalINR is number && data.totalINR >= 1 && data.totalINR <= 510000
+        && data.totalINR == data.subtotalINR + data.shippingINR
+        && data.paymentMethod in ['razorpay', 'cod']
+        && data.paymentStatus in ['Unpaid', 'Pending Verification', 'Paid (Verified)', 'COD Pending', 'COD Collected', 'Failed', 'Refunded']
+        && data.paymentMode in ['test', 'live', 'cod']
+        && (!('paymentOrderId' in data) || (data.paymentOrderId is string && data.paymentOrderId.size() <= 120))
+        && (!('paymentId' in data) || (data.paymentId is string && data.paymentId.size() <= 120))
+        && (!('paymentSignature' in data) || (data.paymentSignature is string && data.paymentSignature.size() <= 256))
+        && data.orderStatus in ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled']
+        && (!('trackingCarrier' in data) || (data.trackingCarrier is string && data.trackingCarrier.size() <= 100))
+        && (!('trackingNote' in data) || (data.trackingNote is string && data.trackingNote.size() <= 300))
+        && data.pricingVerifiedByServer is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMerchandiseOrderTracker(data) {
+      return data.keys().hasAll([
+          'orderNumber', 'customerInitials', 'orderStatus', 'paymentStatus',
+          'totalINR', 'itemCount', 'submittedDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderNumber', 'customerInitials', 'orderStatus', 'paymentStatus',
+          'totalINR', 'itemCount', 'submittedDate', 'trackingCarrier', 'trackingNote',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.orderNumber) && data.orderNumber.size() <= 64
+        && data.customerInitials is string && data.customerInitials.size() >= 1 && data.customerInitials.size() <= 12
+        && data.orderStatus in ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled']
+        && data.paymentStatus in ['Unpaid', 'Pending Verification', 'Paid (Verified)', 'COD Pending', 'COD Collected', 'Failed', 'Refunded']
+        && data.totalINR is number && data.totalINR >= 1 && data.totalINR <= 510000
+        && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 100
+        && data.submittedDate is string && data.submittedDate.size() <= 40
+        && (!('trackingCarrier' in data) || (data.trackingCarrier is string && data.trackingCarrier.size() <= 100))
+        && (!('trackingNote' in data) || (data.trackingNote is string && data.trackingNote.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Collection Match Blocks
 
     match /system/{docId} {
@@ -909,6 +1056,107 @@ service cloud.firestore {
           || (isVerifiedUser() && existing().recipientUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
         );
       allow delete: if isValidId(notifId) && isAdmin();
+    }
+
+    match /blogPosts/{postId} {
+      allow get: if isValidId(postId) && (existing().publishStatus == 'Published' || isStaff());
+      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow create: if isValidId(postId)
+        && isStaff()
+        && isValidBlogPost(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId)
+        && isStaff()
+        && isValidBlogPost(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(postId) && isAdmin();
+    }
+
+    match /faqs/{faqId} {
+      allow get: if isValidId(faqId) && (existing().publishStatus == 'Published' || isStaff());
+      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow create: if isValidId(faqId)
+        && isStaff()
+        && isValidFaqItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(faqId)
+        && isStaff()
+        && isValidFaqItem(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(faqId) && isAdmin();
+    }
+
+    match /merchandiseProducts/{productId} {
+      allow get: if isValidId(productId) && (existing().active == true || isStaff());
+      allow list: if resource.data.active == true || isStaff();
+      allow create: if isValidId(productId)
+        && isStaff()
+        && isValidMerchandiseProduct(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId)
+        && isStaff()
+        && isValidMerchandiseProduct(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    match /merchandiseOrders/{orderId} {
+      allow get: if isValidId(orderId) && (isStaff() || (isVerifiedUser() && existing().customerUid == request.auth.uid));
+      allow list: if isStaff() || (isVerifiedUser() && resource.data.customerUid == request.auth.uid);
+      allow create: if isValidId(orderId)
+        && isValidMerchandiseOrder(incoming())
+        && incoming().orderStatus == 'Pending'
+        && incoming().pricingVerifiedByServer == true
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (!('customerUid' in incoming()) || incoming().customerUid == '' || (isVerifiedUser() && incoming().customerUid == request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/merchandiseOrderTrackers/$(incoming().orderNumber))
+        && (
+          (incoming().paymentMethod == 'cod' && incoming().paymentStatus == 'COD Pending')
+          || (
+            incoming().paymentMethod == 'razorpay'
+            && incoming().paymentStatus == 'Paid (Verified)'
+            && 'paymentId' in incoming()
+            && incoming().paymentId is string
+            && incoming().paymentId.size() >= 8
+            && 'paymentSignature' in incoming()
+            && incoming().paymentSignature is string
+            && incoming().paymentSignature.size() >= 32
+          )
+          || (incoming().paymentMode == 'test' && incoming().paymentStatus in ['Pending Verification', 'Unpaid'])
+        );
+      allow update: if isValidId(orderId)
+        && isStaff()
+        && isValidMerchandiseOrder(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/merchandiseOrderTrackers/$(incoming().orderNumber)).data.orderStatus == incoming().orderStatus;
+      allow delete: if isValidId(orderId) && isAdmin();
+    }
+
+    match /merchandiseOrderTrackers/{orderNumber} {
+      allow get: if isValidId(orderNumber);
+      allow list: if isStaff();
+      allow create: if isValidId(orderNumber)
+        && isValidMerchandiseOrderTracker(incoming())
+        && incoming().orderNumber == orderNumber
+        && incoming().orderStatus == 'Pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(orderNumber)
+        && isStaff()
+        && isValidMerchandiseOrderTracker(incoming())
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(orderNumber) && isAdmin();
     }
   }
 }

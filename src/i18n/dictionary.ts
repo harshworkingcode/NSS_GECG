@@ -5,10 +5,11 @@ export interface TranslationDictionary {
     shortTitle: string;
     fullTitle: string;
     collegeName: string;
+    institutionUpper: string;
+    organizationUpper: string;
     motto: string;
     tagline: string;
     footerStatement: string;
-    logoPlaceholderNote: string;
   };
   nav: {
     home: string;
@@ -19,10 +20,16 @@ export interface TranslationDictionary {
     programs: string;
     activities: string;
     events: string;
+    community: string;
     gallery: string;
     bloodDonation: string;
     resources: string;
     notices: string;
+    blog: string;
+    faqs: string;
+    merchandise: string;
+    cart: string;
+    orders: string;
     achievements: string;
     verifyCertificate: string;
     contact: string;
@@ -53,14 +60,25 @@ export interface TranslationDictionary {
     awaitingDataNote: string;
   };
   home: {
+    heroAdminAlt: string;
     introKicker: string;
     introHeading: string;
     introBody: string;
     learnMoreNss: string;
+    missionKicker: string;
+    missionHeadline: string;
+    missionSubheadline: string;
     featuredActivities: string;
     viewAllActivities: string;
     upcomingEvents: string;
     viewAllEvents: string;
+    blogHeading: string;
+    viewAllBlog: string;
+    noBlogYet: string;
+    impactStoriesHeading: string;
+    storePreviewHeading: string;
+    viewStore: string;
+    noStoreYet: string;
     featuredGallery: string;
     viewGallery: string;
     latestNotices: string;
@@ -324,6 +342,110 @@ export interface TranslationDictionary {
     noData: string;
     readMore: string;
   };
+  aboutHub: {
+    pageTitle: string;
+    pageSubtitle: string;
+    unitTab: string;
+    nssTab: string;
+    teamTab: string;
+  };
+  communityHub: {
+    pageTitle: string;
+    pageSubtitle: string;
+    joinCardTitle: string;
+    joinCardDesc: string;
+    portalCardTitle: string;
+    portalCardDesc: string;
+    bloodCardTitle: string;
+    bloodCardDesc: string;
+    outreachTitle: string;
+    outreachBody: string;
+    exploreActivities: string;
+  };
+  resourcesHub: {
+    pageTitle: string;
+    pageSubtitle: string;
+    noticesTitle: string;
+    noticesDesc: string;
+    blogTitle: string;
+    blogDesc: string;
+    faqsTitle: string;
+    faqsDesc: string;
+    galleryTitle: string;
+    galleryDesc: string;
+    verifyTitle: string;
+    verifyDesc: string;
+  };
+  blog: {
+    pageTitle: string;
+    pageSubtitle: string;
+    searchPlaceholder: string;
+    allCategories: string;
+    featuredLabel: string;
+    minRead: string;
+    publishedOn: string;
+    byAuthor: string;
+    backToBlog: string;
+    emptyState: string;
+    relatedPosts: string;
+  };
+  faqs: {
+    pageTitle: string;
+    pageSubtitle: string;
+    searchPlaceholder: string;
+    allCategories: string;
+    emptyState: string;
+    stillHaveQuestions: string;
+    contactSupport: string;
+  };
+  store: {
+    pageTitle: string;
+    pageSubtitle: string;
+    searchPlaceholder: string;
+    allCategories: string;
+    inStock: string;
+    outOfStock: string;
+    addToCart: string;
+    addedToCart: string;
+    sizeLabel: string;
+    colorLabel: string;
+    quantityLabel: string;
+    cartTitle: string;
+    emptyCartTitle: string;
+    emptyCartBody: string;
+    browseStore: string;
+    viewCart: string;
+    checkout: string;
+    subtotal: string;
+    shipping: string;
+    freeShipping: string;
+    total: string;
+    codAvailable: string;
+    testModeBanner: string;
+    placeOrder: string;
+    payOnline: string;
+    payCod: string;
+    simulateSuccessPayment: string;
+    simulateFailedPayment: string;
+    orderTrackingTitle: string;
+    orderTrackingSubtitle: string;
+    orderNumberPlaceholder: string;
+    trackOrderButton: string;
+    orderNotFound: string;
+    orderConfirmedTitle: string;
+    orderConfirmedNote: string;
+    backToStore: string;
+    emptyState: string;
+    customerName: string;
+    customerEmail: string;
+    customerPhone: string;
+    addressLine: string;
+    city: string;
+    state: string;
+    pinCode: string;
+    orderNotes: string;
+    paymentMethodTitle: string;
+  };
 }
 
 export const DICTIONARY: Record<Language, TranslationDictionary> = {
@@ -332,10 +454,11 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       shortTitle: 'NSS GEC Godda',
       fullTitle: 'National Service Scheme — GEC Godda',
       collegeName: 'Government Engineering College Godda, Jharkhand',
+      institutionUpper: 'GOVERNMENT ENGINEERING COLLEGE GODDA',
+      organizationUpper: 'NATIONAL SERVICE SCHEME (NSS)',
       motto: 'NOT ME, BUT YOU',
       tagline: 'Empowering Youth, Serving Society.',
       footerStatement: 'Serving Society, Empowering Youth, Building a Better Nation.',
-      logoPlaceholderNote: 'Official NSS Emblem Pending Upload in Admin Settings',
     },
     nav: {
       home: 'Home',
@@ -346,10 +469,16 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       programs: 'Initiatives',
       activities: 'Activities',
       events: 'Events',
+      community: 'Community',
       gallery: 'Gallery',
       bloodDonation: 'Blood Donation',
-      resources: 'Updates',
+      resources: 'Resources',
       notices: 'Notices',
+      blog: 'Blog & Stories',
+      faqs: 'FAQs',
+      merchandise: 'Merchandise',
+      cart: 'Cart',
+      orders: 'Track Order',
       achievements: 'Achievements',
       verifyCertificate: 'Verify Certificate',
       contact: 'Contact',
@@ -361,13 +490,13 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
     },
     hero: {
       kicker: 'Government Engineering College Godda · Jharkhand, India',
-      titleLine1: 'National Service Scheme',
-      titleLine2: 'Government Engineering College Godda',
+      titleLine1: 'GOVERNMENT ENGINEERING COLLEGE GODDA',
+      titleLine2: 'NATIONAL SERVICE SCHEME (NSS)',
       mottoLabel: 'NOT ME, BUT YOU',
       subtitle:
-        'Empowering youth through community engagement, social responsibility and meaningful service to society.',
-      exploreCta: 'Explore Our Activities',
-      joinCta: 'Become an NSS Volunteer',
+        'Empowering engineering youth through structured community engagement, rural literacy, campus sustainability, and selfless civic service.',
+      exploreCta: 'Explore Activities',
+      joinCta: 'Join NSS',
       verifyCta: 'Verify Certificate',
     },
     stats: {
@@ -381,16 +510,28 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       awaitingDataNote: 'Metrics reflect verified database records and administrator-confirmed unit figures.',
     },
     home: {
+      heroAdminAlt: 'Administrative building of Government Engineering College Godda, Jharkhand',
       introKicker: 'Institutional Mandate',
       introHeading: 'Education Through Community Service',
       introBody:
         'The National Service Scheme (NSS) is a Central Sector Scheme of the Government of India, Ministry of Youth Affairs & Sports, enabling college students to develop personality and civic responsibility through sustained community engagement.',
-      learnMoreNss: 'Read About NSS',
-      featuredActivities: 'Recent Activities',
+      learnMoreNss: 'Explore About Us',
+      missionKicker: 'Guiding Philosophy',
+      missionHeadline: 'NOT ME, BUT YOU',
+      missionSubheadline:
+        'Selfless civic duty, campus leadership, and sustained grassroots outreach rooted in engineering empathy across Godda district.',
+      featuredActivities: 'Featured Activities',
       viewAllActivities: 'View All Activities',
       upcomingEvents: 'Upcoming Events',
       viewAllEvents: 'View Event Calendar',
-      featuredGallery: 'Activity Gallery',
+      blogHeading: 'Stories & Unit Reflections',
+      viewAllBlog: 'Read All Articles',
+      noBlogYet: 'Stories and field reflections will appear here once published by unit administrators.',
+      impactStoriesHeading: 'Volunteer Impact & Recognitions',
+      storePreviewHeading: 'Official NSS Merchandise',
+      viewStore: 'Visit Merchandise Store',
+      noStoreYet: 'Official unit merchandise items will appear here once listed by administration.',
+      featuredGallery: 'Campus & Field Gallery',
       viewGallery: 'Open Full Gallery',
       latestNotices: 'Latest Notices & Circulars',
       viewAllNotices: 'All Notices',
@@ -692,16 +833,121 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       noData: 'No records available.',
       readMore: 'Read More',
     },
+    aboutHub: {
+      pageTitle: 'About NSS GEC Godda',
+      pageSubtitle: 'National Service Scheme principles, our Government Engineering College Godda unit, and verified unit leadership.',
+      unitTab: 'GEC Godda Unit',
+      nssTab: 'About NSS',
+      teamTab: 'Leadership & Team',
+    },
+    communityHub: {
+      pageTitle: 'Community & Volunteer Hub',
+      pageSubtitle: 'Enroll as an NSS GEC Godda volunteer, access your member workspace, or support blood donation outreach.',
+      joinCardTitle: 'Volunteer Registration',
+      joinCardDesc: 'Submit your student volunteer application and track review progress with your reference ID.',
+      portalCardTitle: 'Volunteer Portal',
+      portalCardDesc: 'Sign in with Google to view your Volunteer ID, attendance hours, event registrations, and certificates.',
+      bloodCardTitle: 'Blood Donation Cell',
+      bloodCardDesc: 'Read donor guidelines, inspect upcoming camps, and submit a confidential donor pledge.',
+      outreachTitle: 'Campus & Village Outreach',
+      outreachBody: 'NSS GEC Godda connects undergraduate engineers with schools, health centres, and rural communities across Godda district.',
+      exploreActivities: 'Browse Field Activities',
+    },
+    resourcesHub: {
+      pageTitle: 'Resources & Knowledge Hub',
+      pageSubtitle: 'Official circulars, institutional stories, frequently asked questions, media archives, and certificate verification.',
+      noticesTitle: 'Notices & Circulars',
+      noticesDesc: 'Official unit instructions, special camp schedules, and downloadable institutional circulars.',
+      blogTitle: 'Blog & Field Stories',
+      blogDesc: 'Student reflections, outreach summaries, and verified civic service stories.',
+      faqsTitle: 'Frequently Asked Questions',
+      faqsDesc: 'Quick answers on NSS enrolment, 120-hour service norms, certificates, and merchandise orders.',
+      galleryTitle: 'Digital Gallery',
+      galleryDesc: 'Curated campus plantation, camp, and community drive photographs and videos.',
+      verifyTitle: 'Verify Certificate',
+      verifyDesc: 'Validate any official NSS GEC Godda certificate using its unique certificate ID.',
+    },
+    blog: {
+      pageTitle: 'NSS Stories & Reflections',
+      pageSubtitle: 'Field dispatches, civic reflections, and unit highlights from NSS Government Engineering College Godda.',
+      searchPlaceholder: 'Search articles by title, author, or topic...',
+      allCategories: 'All Topics',
+      featuredLabel: 'Featured Story',
+      minRead: 'min read',
+      publishedOn: 'Published',
+      byAuthor: 'By',
+      backToBlog: 'Back to All Articles',
+      emptyState: 'No articles match your filter yet.',
+      relatedPosts: 'More Unit Stories',
+    },
+    faqs: {
+      pageTitle: 'Frequently Asked Questions',
+      pageSubtitle: 'Clear answers regarding NSS volunteer membership, attendance hours, certificates, and store orders.',
+      searchPlaceholder: 'Search questions...',
+      allCategories: 'All Categories',
+      emptyState: 'No published FAQs match your current filter.',
+      stillHaveQuestions: 'Need further clarification from the NSS unit office?',
+      contactSupport: 'Contact Unit Office',
+    },
+    store: {
+      pageTitle: 'Official NSS GEC Godda Merchandise',
+      pageSubtitle: 'Institutional apparel, pins, and volunteer kits supporting unit student welfare initiatives.',
+      searchPlaceholder: 'Search merchandise by name or category...',
+      allCategories: 'All Items',
+      inStock: 'In Stock',
+      outOfStock: 'Out of Stock',
+      addToCart: 'Add to Cart',
+      addedToCart: 'Added to Cart',
+      sizeLabel: 'Select Size',
+      colorLabel: 'Select Color',
+      quantityLabel: 'Quantity',
+      cartTitle: 'Your Store Bag',
+      emptyCartTitle: 'Your cart is empty',
+      emptyCartBody: 'Explore official NSS GEC Godda T-shirts, badges, and volunteer gear to add items.',
+      browseStore: 'Browse Merchandise',
+      viewCart: 'Review Cart',
+      checkout: 'Checkout',
+      subtotal: 'Subtotal',
+      shipping: 'Shipping',
+      freeShipping: 'Free',
+      total: 'Total Payable',
+      codAvailable: 'Cash on Delivery Eligible',
+      testModeBanner: 'Sandbox Test Checkout Active — Simulated online payments are marked as test orders and never charge real cards.',
+      placeOrder: 'Confirm Merchandise Order',
+      payOnline: 'Pay Online (Razorpay)',
+      payCod: 'Cash on Delivery (COD)',
+      simulateSuccessPayment: 'Simulate Successful Test Payment',
+      simulateFailedPayment: 'Simulate Payment Failure',
+      orderTrackingTitle: 'Track Your Order',
+      orderTrackingSubtitle: 'Check confirmation, payment, and dispatch updates using your Order Number.',
+      orderNumberPlaceholder: 'Enter Order Number (e.g. NSS-ORD-2026-...)',
+      trackOrderButton: 'Track Order',
+      orderNotFound: 'No order found matching that Order Number.',
+      orderConfirmedTitle: 'Order Recorded Successfully',
+      orderConfirmedNote: 'Save your Order Number to track fulfillment status below or from your Volunteer Portal.',
+      backToStore: 'Back to Merchandise Store',
+      emptyState: 'No merchandise items are currently listed in this category.',
+      customerName: 'Recipient Full Name',
+      customerEmail: 'Email Address',
+      customerPhone: '10-Digit Mobile Number',
+      addressLine: 'Campus Hostel / Street Address',
+      city: 'City / Town',
+      state: 'State',
+      pinCode: '6-Digit PIN Code',
+      orderNotes: 'Delivery Instructions (Optional)',
+      paymentMethodTitle: 'Payment Method',
+    },
   },
   hi: {
     brand: {
       shortTitle: 'एनएसएस जीईसी गोड्डा',
       fullTitle: 'राष्ट्रीय सेवा योजना — जीईसी गोड्डा',
       collegeName: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा, झारखंड',
+      institutionUpper: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा',
+      organizationUpper: 'राष्ट्रीय सेवा योजना (एनएसएस)',
       motto: 'मैं नहीं, बल्कि आप',
       tagline: 'युवा सशक्तिकरण, समाज सेवा।',
       footerStatement: 'समाज सेवा, युवा सशक्तिकरण, एक बेहतर राष्ट्र का निर्माण।',
-      logoPlaceholderNote: 'आधिकारिक एनएसएस प्रतीक चिन्ह एडमिन सेटिंग्स में अपलोड होना शेष है',
     },
     nav: {
       home: 'मुख्य पृष्ठ',
@@ -712,10 +958,16 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       programs: 'पहल',
       activities: 'गतिविधियाँ',
       events: 'कार्यक्रम',
+      community: 'समुदाय',
       gallery: 'गैलरी',
       bloodDonation: 'रक्तदान',
-      resources: 'सूचनाएँ',
+      resources: 'संसाधन',
       notices: 'सूचना पट्ट',
+      blog: 'ब्लॉग एवं लेख',
+      faqs: 'सामान्य प्रश्न',
+      merchandise: 'मर्चेंडाइज',
+      cart: 'कार्ट',
+      orders: 'ऑर्डर ट्रैक करें',
       achievements: 'उपलब्धियाँ',
       verifyCertificate: 'प्रमाणपत्र सत्यापन',
       contact: 'संपर्क',
@@ -727,13 +979,13 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
     },
     hero: {
       kicker: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा · झारखंड, भारत',
-      titleLine1: 'राष्ट्रीय सेवा योजना',
-      titleLine2: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा',
+      titleLine1: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा',
+      titleLine2: 'राष्ट्रीय सेवा योजना (एनएसएस)',
       mottoLabel: 'मैं नहीं, बल्कि आप',
       subtitle:
-        'सामुदायिक सहभागिता, सामाजिक उत्तरदायित्व और समाज की सार्थक सेवा के माध्यम से युवाओं को सशक्त बनाना।',
-      exploreCta: 'हमारी गतिविधियाँ देखें',
-      joinCta: 'एनएसएस स्वयंसेवक बनें',
+        'सामुदायिक सहभागिता, ग्रामीण साक्षरता, परिसर हरियाली और निःस्वार्थ समाज सेवा के माध्यम से अभियांत्रिकी युवाओं का सशक्तिकरण।',
+      exploreCta: 'गतिविधियाँ देखें',
+      joinCta: 'एनएसएस से जुड़ें',
       verifyCta: 'प्रमाणपत्र सत्यापित करें',
     },
     stats: {
@@ -747,15 +999,27 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       awaitingDataNote: 'आंकड़े सत्यापित डेटाबेस अभिलेखों और प्रशासनिक पुष्टि पर आधारित हैं।',
     },
     home: {
+      heroAdminAlt: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा, झारखंड का प्रशासनिक भवन',
       introKicker: 'संस्थागत उद्देश्य',
       introHeading: 'सामुदायिक सेवा के माध्यम से शिक्षा',
       introBody:
         'राष्ट्रीय सेवा योजना (NSS) भारत सरकार के युवा मामले और खेल मंत्रालय की एक केंद्रीय क्षेत्र की योजना है, जो महाविद्यालय के विद्यार्थियों को सतत सामुदायिक सेवा के माध्यम से व्यक्तित्व विकास और नागरिक उत्तरदायित्व का अवसर प्रदान करती है।',
-      learnMoreNss: 'एनएसएस के बारे में पढ़ें',
-      featuredActivities: 'हाल की गतिविधियाँ',
+      learnMoreNss: 'इकाई परिचय पढ़ें',
+      missionKicker: 'मार्गदर्शक दर्शन',
+      missionHeadline: 'मैं नहीं, बल्कि आप',
+      missionSubheadline:
+        'गोड्डा जिले में निःस्वार्थ नागरिक कर्तव्य, परिसर नेतृत्व और सतत जमीनी सामुदायिक सेवा का संकल्प।',
+      featuredActivities: 'प्रमुख गतिविधियाँ',
       viewAllActivities: 'सभी गतिविधियाँ देखें',
       upcomingEvents: 'आगामी कार्यक्रम',
       viewAllEvents: 'कार्यक्रम कैलेंडर देखें',
+      blogHeading: 'लेख एवं सेवा कथाएँ',
+      viewAllBlog: 'सभी लेख पढ़ें',
+      noBlogYet: 'इकाई प्रशासन द्वारा प्रकाशित होने पर ब्लॉग लेख यहाँ दिखाई देंगे।',
+      impactStoriesHeading: 'स्वयंसेवक प्रभाव एवं सम्मान',
+      storePreviewHeading: 'आधिकारिक एनएसएस मर्चेंडाइज',
+      viewStore: 'स्टोर देखें',
+      noStoreYet: 'प्रशासन द्वारा सूचीबद्ध किए जाने पर आधिकारिक मर्चेंडाइज यहाँ उपलब्ध होंगे।',
       featuredGallery: 'गतिविधि गैलरी',
       viewGallery: 'पूरी गैलरी देखें',
       latestNotices: 'नवीनतम सूचनाएँ एवं परिपत्र',
@@ -1057,6 +1321,110 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       actions: 'कार्य',
       noData: 'कोई अभिलेख उपलब्ध नहीं है।',
       readMore: 'और पढ़ें',
+    },
+    aboutHub: {
+      pageTitle: 'एनएसएस जीईसी गोड्डा परिचय',
+      pageSubtitle: 'राष्ट्रीय सेवा योजना के सिद्धांत, जीईसी गोड्डा इकाई का कार्यक्षेत्र और सत्यापित नेतृत्व टीम।',
+      unitTab: 'जीईसी गोड्डा इकाई',
+      nssTab: 'एनएसएस के बारे में',
+      teamTab: 'नेतृत्व एवं टीम',
+    },
+    communityHub: {
+      pageTitle: 'समुदाय एवं स्वयंसेवक केंद्र',
+      pageSubtitle: 'एनएसएस जीईसी गोड्डा स्वयंसेवक बनें, अपने पोर्टल में लॉगिन करें या रक्तदान पहल से जुड़ें।',
+      joinCardTitle: 'स्वयंसेवक पंजीकरण',
+      joinCardDesc: 'ऑनलाइन छात्र आवेदन जमा करें और संदर्भ संख्या के माध्यम से समीक्षा स्थिति की जाँच करें।',
+      portalCardTitle: 'स्वयंसेवक पोर्टल',
+      portalCardDesc: 'स्वयंसेवक आईडी, सेवा घंटे, कार्यक्रम पंजीकरण और प्रमाणपत्र देखने हेतु Google से लॉगिन करें।',
+      bloodCardTitle: 'रक्तदान प्रकोष्ठ',
+      bloodCardDesc: 'रक्तदाता दिशानिर्देश पढ़ें, आगामी शिविर देखें और गोपनीय संकल्प दर्ज करें।',
+      outreachTitle: 'परिसर एवं ग्राम संपर्क',
+      outreachBody: 'एनएसएस जीईसी गोड्डा अभियांत्रिकी विद्यार्थियों को गोड्डा जिले के विद्यालयों, स्वास्थ्य केंद्रों और ग्राम समुदायों से जोड़ता है।',
+      exploreActivities: 'सेवा गतिविधियाँ देखें',
+    },
+    resourcesHub: {
+      pageTitle: 'संसाधन एवं सूचना केंद्र',
+      pageSubtitle: 'आधिकारिक परिपत्र, संस्थागत लेख, सामान्य प्रश्न, मीडिया संग्रह और प्रमाणपत्र सत्यापन।',
+      noticesTitle: 'सूचनाएँ एवं परिपत्र',
+      noticesDesc: 'आधिकारिक इकाई निर्देश, विशेष शिविर कार्यक्रम और डाउनलोड योग्य दस्तावेज।',
+      blogTitle: 'ब्लॉग एवं सेवा कथाएँ',
+      blogDesc: 'स्वयंसेवक अनुभव, सामुदायिक संपर्क रिपोर्ट और विचार लेख।',
+      faqsTitle: 'सामान्यतः पूछे जाने वाले प्रश्न',
+      faqsDesc: 'एनएसएस नामांकन, 120-घंटे सेवा मानक, प्रमाणपत्र और मर्चेंडाइज ऑर्डर पर त्वरित उत्तर।',
+      galleryTitle: 'डिजिटल गैलरी',
+      galleryDesc: 'वृक्षारोपण, शिविर और सामुदायिक अभियानों के छायाचित्र एवं वीडियो।',
+      verifyTitle: 'प्रमाणपत्र सत्यापित करें',
+      verifyDesc: 'अद्वितीय प्रमाणपत्र आईडी से किसी भी आधिकारिक एनएसएस जीईसी गोड्डा प्रमाणपत्र की जाँच करें।',
+    },
+    blog: {
+      pageTitle: 'एनएसएस लेख एवं अनुभव कथाएँ',
+      pageSubtitle: 'एनएसएस राजकीय अभियंत्रण महाविद्यालय गोड्डा से जमीनी रिपोर्ट और छात्र विचार।',
+      searchPlaceholder: 'शीर्षक, लेखक या विषय से लेख खोजें...',
+      allCategories: 'सभी विषय',
+      featuredLabel: 'विशेष लेख',
+      minRead: 'मिनट पठन',
+      publishedOn: 'प्रकाशित',
+      byAuthor: 'लेखक',
+      backToBlog: 'सभी लेखों पर वापस जाएँ',
+      emptyState: 'आपके फ़िल्टर के अनुसार कोई लेख नहीं मिला।',
+      relatedPosts: 'अन्य इकाई लेख',
+    },
+    faqs: {
+      pageTitle: 'सामान्यतः पूछे जाने वाले प्रश्न (FAQ)',
+      pageSubtitle: 'एनएसएस सदस्यता, उपस्थिति घंटे, प्रमाणपत्र और मर्चेंडाइज ऑर्डर से जुड़े स्पष्ट उत्तर।',
+      searchPlaceholder: 'प्रश्न खोजें...',
+      allCategories: 'सभी श्रेणियाँ',
+      emptyState: 'इस श्रेणी में कोई प्रकाशित प्रश्न नहीं मिला।',
+      stillHaveQuestions: 'क्या आपको एनएसएस कार्यालय से अतिरिक्त जानकारी चाहिए?',
+      contactSupport: 'इकाई कार्यालय से संपर्क करें',
+    },
+    store: {
+      pageTitle: 'आधिकारिक एनएसएस जीईसी गोड्डा मर्चेंडाइज',
+      pageSubtitle: 'छात्र कल्याण और सेवा पहलों का समर्थन करने वाले आधिकारिक परिधान, बैज एवं किट।',
+      searchPlaceholder: 'नाम या श्रेणी से उत्पाद खोजें...',
+      allCategories: 'सभी उत्पाद',
+      inStock: 'उपलब्ध',
+      outOfStock: 'स्टॉक समाप्त',
+      addToCart: 'कार्ट में जोड़ें',
+      addedToCart: 'कार्ट में जोड़ा गया',
+      sizeLabel: 'आकार (Size) चुनें',
+      colorLabel: 'रंग चुनें',
+      quantityLabel: 'मात्रा',
+      cartTitle: 'आपका शॉपिंग बैग',
+      emptyCartTitle: 'आपका कार्ट खाली है',
+      emptyCartBody: 'आधिकारिक एनएसएस जीईसी गोड्डा टी-शर्ट, बैज और किट देखने के लिए स्टोर ब्राउज़ करें।',
+      browseStore: 'मर्चेंडाइज देखें',
+      viewCart: 'कार्ट देखें',
+      checkout: 'चेकआउट करें',
+      subtotal: 'उप-योग',
+      shipping: 'शिपिंग शुल्क',
+      freeShipping: 'निःशुल्क',
+      total: 'कुल देय राशि',
+      codAvailable: 'कैश ऑन डिलीवरी उपलब्ध',
+      testModeBanner: 'सैंडबॉक्स टेस्ट चेकआउट सक्रिय — परीक्षण भुगतान केवल टेस्ट ऑर्डर के रूप में दर्ज होते हैं और कोई वास्तविक राशि नहीं कटती।',
+      placeOrder: 'ऑर्डर की पुष्टि करें',
+      payOnline: 'ऑनलाइन भुगतान (Razorpay)',
+      payCod: 'कैश ऑन डिलीवरी (COD)',
+      simulateSuccessPayment: 'सफल टेस्ट भुगतान का अनुकरण करें',
+      simulateFailedPayment: 'असफल भुगतान का अनुकरण करें',
+      orderTrackingTitle: 'अपना ऑर्डर ट्रैक करें',
+      orderTrackingSubtitle: 'अपने ऑर्डर नंबर से पुष्टि, भुगतान और डिस्पैच स्थिति की जाँच करें।',
+      orderNumberPlaceholder: 'ऑर्डर नंबर दर्ज करें (जैसे NSS-ORD-2026-...)',
+      trackOrderButton: 'ऑर्डर ट्रैक करें',
+      orderNotFound: 'इस ऑर्डर नंबर से संबंधित कोई ऑर्डर नहीं मिला।',
+      orderConfirmedTitle: 'ऑर्डर सफलतापूर्वक दर्ज हो गया',
+      orderConfirmedNote: 'स्थिति की जाँच करने के लिए अपना ऑर्डर नंबर सुरक्षित रखें।',
+      backToStore: 'मर्चेंडाइज स्टोर पर वापस जाएँ',
+      emptyState: 'इस श्रेणी में अभी कोई मर्चेंडाइज उत्पाद सूचीबद्ध नहीं है।',
+      customerName: 'प्राप्तकर्ता का पूरा नाम',
+      customerEmail: 'ईमेल पता',
+      customerPhone: '10 अंकों का मोबाइल नंबर',
+      addressLine: 'छात्रावास / पूरा वितरण पता',
+      city: 'शहर / कस्बा',
+      state: 'राज्य',
+      pinCode: '6 अंकों का पिन कोड',
+      orderNotes: 'वितरण निर्देश (वैकल्पिक)',
+      paymentMethodTitle: 'भुगतान का माध्यम',
     },
   },
 };

@@ -447,6 +447,144 @@
         "lockedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["docKey", "initialized", "provisionMethod", "lockedAt"]
+    },
+    "BlogPost": {
+      "title": "BlogPost",
+      "description": "Bilingual institutional blog article, event story, or youth leadership essay.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "titleHi": { "type": "string", "maxLength": 240 },
+        "excerpt": { "type": "string", "maxLength": 500 },
+        "excerptHi": { "type": "string", "maxLength": 600 },
+        "content": { "type": "string", "maxLength": 20000 },
+        "contentHi": { "type": "string", "maxLength": 22000 },
+        "category": { "type": "string", "maxLength": 80 },
+        "coverImage": { "type": "string", "maxLength": 500 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorRole": { "type": "string", "maxLength": 120 },
+        "publishedDate": { "type": "string", "maxLength": 30 },
+        "scheduledPublishAt": { "type": "string", "maxLength": 40 },
+        "readingTimeMinutes": { "type": "number" },
+        "seoTitle": { "type": "string", "maxLength": 120 },
+        "seoDescription": { "type": "string", "maxLength": 200 },
+        "publishStatus": { "type": "string", "enum": ["Draft", "Published", "Scheduled"] },
+        "featured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slug", "title", "excerpt", "content", "category", "authorName",
+        "publishedDate", "readingTimeMinutes", "publishStatus", "featured",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "FaqItem": {
+      "title": "FaqItem",
+      "description": "Bilingual categorized FAQ entry.",
+      "type": "object",
+      "properties": {
+        "question": { "type": "string", "maxLength": 300 },
+        "questionHi": { "type": "string", "maxLength": 350 },
+        "answer": { "type": "string", "maxLength": 4000 },
+        "answerHi": { "type": "string", "maxLength": 4500 },
+        "category": { "type": "string", "maxLength": 80 },
+        "displayOrder": { "type": "number" },
+        "publishStatus": { "type": "string", "enum": ["Published", "Draft"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["question", "answer", "category", "displayOrder", "publishStatus", "createdAt", "updatedAt"]
+    },
+    "MerchandiseProduct": {
+      "title": "MerchandiseProduct",
+      "description": "Official NSS GEC Godda store product with INR pricing and variant stock.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "maxLength": 140, "pattern": "^[a-z0-9\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "nameHi": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "descriptionHi": { "type": "string", "maxLength": 4500 },
+        "images": { "type": "array" },
+        "priceINR": { "type": "number" },
+        "sizes": { "type": "array" },
+        "colors": { "type": "array" },
+        "variantStock": { "type": "object" },
+        "totalStock": { "type": "number" },
+        "active": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "allowCod": { "type": "boolean" },
+        "badgeText": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slug", "name", "category", "description", "priceINR",
+        "sizes", "colors", "totalStock", "active", "featured", "allowCod",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "MerchandiseOrder": {
+      "title": "MerchandiseOrder",
+      "description": "Confidential customer merchandise order record with server-verified pricing.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 20 },
+        "addressLine": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "pinCode": { "type": "string", "maxLength": 12 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "items": { "type": "array" },
+        "subtotalINR": { "type": "number" },
+        "shippingINR": { "type": "number" },
+        "totalINR": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["razorpay", "cod"] },
+        "paymentStatus": { "type": "string", "enum": ["Unpaid", "Pending Verification", "Paid (Verified)", "COD Pending", "COD Collected", "Failed", "Refunded"] },
+        "paymentMode": { "type": "string", "enum": ["test", "live", "cod"] },
+        "paymentOrderId": { "type": "string", "maxLength": 120 },
+        "paymentId": { "type": "string", "maxLength": 120 },
+        "paymentSignature": { "type": "string", "maxLength": 256 },
+        "orderStatus": { "type": "string", "enum": ["Pending", "Confirmed", "Processing", "Shipped", "Delivered", "Cancelled"] },
+        "trackingCarrier": { "type": "string", "maxLength": 100 },
+        "trackingNote": { "type": "string", "maxLength": 300 },
+        "pricingVerifiedByServer": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderNumber", "customerName", "customerEmail", "customerPhone",
+        "addressLine", "city", "state", "pinCode", "items",
+        "subtotalINR", "shippingINR", "totalINR", "paymentMethod",
+        "paymentStatus", "paymentMode", "orderStatus", "pricingVerifiedByServer",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "MerchandiseOrderTracker": {
+      "title": "MerchandiseOrderTracker",
+      "description": "Non-PII public lookup record keyed by orderNumber for merchandise order tracking.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerInitials": { "type": "string", "maxLength": 12 },
+        "orderStatus": { "type": "string", "enum": ["Pending", "Confirmed", "Processing", "Shipped", "Delivered", "Cancelled"] },
+        "paymentStatus": { "type": "string", "enum": ["Unpaid", "Pending Verification", "Paid (Verified)", "COD Pending", "COD Collected", "Failed", "Refunded"] },
+        "totalINR": { "type": "number" },
+        "itemCount": { "type": "number" },
+        "submittedDate": { "type": "string", "maxLength": 40 },
+        "trackingCarrier": { "type": "string", "maxLength": 100 },
+        "trackingNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "customerInitials", "orderStatus", "paymentStatus", "totalINR", "itemCount", "submittedDate", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -472,6 +610,11 @@
     "/bloodDonors/{donorId}": { "schema": { "$ref": "#/entities/BloodDonor" }, "description": "Confidential blood donor pledges (admin only read)." },
     "/contactMessages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Contact form inquiries." },
     "/siteContent/{docId}": { "schema": { "$ref": "#/entities/SiteContent" }, "description": "CMS-editable public website content and settings." },
-    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Volunteer portal notifications." }
+    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Volunteer portal notifications." },
+    "/blogPosts/{postId}": { "schema": { "$ref": "#/entities/BlogPost" }, "description": "Bilingual institutional blog articles." },
+    "/faqs/{faqId}": { "schema": { "$ref": "#/entities/FaqItem" }, "description": "Bilingual frequently asked questions." },
+    "/merchandiseProducts/{productId}": { "schema": { "$ref": "#/entities/MerchandiseProduct" }, "description": "Official NSS store merchandise catalog." },
+    "/merchandiseOrders/{orderId}": { "schema": { "$ref": "#/entities/MerchandiseOrder" }, "description": "Confidential merchandise customer orders." },
+    "/merchandiseOrderTrackers/{orderNumber}": { "schema": { "$ref": "#/entities/MerchandiseOrderTracker" }, "description": "Non-PII order status lookup keyed by orderNumber." }
   }
 }

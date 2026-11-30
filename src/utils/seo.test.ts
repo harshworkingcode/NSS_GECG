@@ -42,7 +42,7 @@ test('resolveRouteSeo marks /admin and /volunteer as noindex, nofollow', () => {
   assert.equal(volunteerSeo.canonicalPath, '/volunteer');
 });
 
-test('resolveRouteSeo handles dynamic activity detail pages', () => {
+test('resolveRouteSeo handles dynamic activity, blog, and merchandise detail pages plus checkout noindex', () => {
   const seo = resolveRouteSeo('/activities/act-2026-01/', 'en', {
     title: 'Mega Campus Plantation Drive',
     description:
@@ -52,6 +52,16 @@ test('resolveRouteSeo handles dynamic activity detail pages', () => {
   assert.equal(seo.robots, 'index, follow');
   assert.equal(seo.canonicalPath, '/activities/act-2026-01');
   assert.equal(seo.title, 'Mega Campus Plantation Drive | NSS GEC Godda');
+
+  const blogSeo = resolveRouteSeo('/blog/rural-literacy-camp', 'en', {
+    title: 'Rural Literacy Camp Highlights',
+    description: 'Highlights from our 7-day special camp teaching foundational numeracy and digital skills in Godda.',
+  });
+  assert.equal(blogSeo.ogType, 'article');
+  assert.equal(blogSeo.robots, 'index, follow');
+
+  const checkoutSeo = resolveRouteSeo('/checkout', 'en');
+  assert.equal(checkoutSeo.robots, 'noindex, nofollow');
 });
 
 test('buildCanonicalUrl and normalizeBaseUrl strip unsafe protocols and trailing slashes', () => {

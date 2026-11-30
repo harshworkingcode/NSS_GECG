@@ -14,6 +14,8 @@ import {
   type RateLimitAction,
 } from './src/utils/security.ts';
 import { buildRobotsTxt, buildSitemapXml, normalizeBaseUrl } from './src/utils/seo.ts';
+import { calculateMerchandiseTotals } from './src/utils/store.ts';
+import type { MerchandiseProduct, StoreSettings } from './src/types/nss.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,26 +30,143 @@ const VALID_ACTIONS = new Set<RateLimitAction>([
   'verify_certificate',
   'admin_login',
   'admin_password_reset',
+  'merchandise_order',
+  'track_order',
 ]);
 
 const limiter = new SlidingWindowRateLimiter();
 
-function loadFirebaseProjectId(): string {
+function loadFirebaseAppletConfig(): { projectId: string; databaseId: string } {
   try {
     const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
-    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: string };
-    return raw.projectId || '';
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
+      projectId?: string;
+      firestoreDatabaseId?: string;
+    };
+    return {
+      projectId: raw.projectId || '',
+      databaseId: raw.firestoreDatabaseId || '(default)',
+    };
   } catch {
-    return '';
+    return { projectId: '', databaseId: '(default)' };
   }
 }
 
-const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
+const { projectId: FIREBASE_PROJECT_ID, databaseId: FIREBASE_DATABASE_ID } = loadFirebaseAppletConfig();
 const DEFAULT_BOOTSTRAP_EMAIL = (
   process.env.VITE_BOOTSTRAP_SUPER_ADMIN_EMAIL || 'manoharshpatrakhurd02@gmail.com'
 )
   .trim()
   .toLowerCase();
+
+const DEFAULT_SERVER_STORE_SETTINGS: StoreSettings = {
+  storeEnabled: true,
+  testMode: true,
+  codEnabled: true,
+  shippingFeeINR: 0,
+  freeShippingThresholdINR: 499,
+  supportEmail: '',
+  supportPhone: '',
+};
+
+type FirestoreRestValue = {
+  stringValue?: string;
+  integerValue?: string;
+  doubleValue?: number;
+  booleanValue?: boolean;
+  arrayValue?: { values?: FirestoreRestValue[] };
+  mapValue?: { fields?: Record<string, FirestoreRestValue> };
+};
+
+function decodeFirestoreValue(val: FirestoreRestValue | undefined): unknown {
+  if (!val || typeof val !== 'object') return undefined;
+  if ('stringValue' in val) return val.stringValue ?? '';
+  if ('integerValue' in val) return Number(val.integerValue ?? 0);
+  if ('doubleValue' in val) return Number(val.doubleValue ?? 0);
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('arrayValue' in val) {
+    return (val.arrayValue?.values || []).map((entry) => decodeFirestoreValue(entry));
+  }
+  if ('mapValue' in val) {
+    const out: Record<string, unknown> = {};
+    const fields = val.mapValue?.fields || {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = decodeFirestoreValue(v);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+function decodeFirestoreFields(fields?: Record<string, FirestoreRestValue>): Record<string, unknown> {
+  if (!fields) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    out[k] = decodeFirestoreValue(v);
+  }
+  return out;
+}
+
+async function fetchPublicStoreSettings(): Promise<StoreSettings> {
+  if (!FIREBASE_PROJECT_ID) return DEFAULT_SERVER_STORE_SETTINGS;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/siteContent/storeSettings`;
+    const resp = await fetch(url);
+    if (!resp.ok) return DEFAULT_SERVER_STORE_SETTINGS;
+    const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
+    const decoded = decodeFirestoreFields(docJson.fields);
+    const data = (decoded.data && typeof decoded.data === 'object' ? decoded.data : {}) as Partial<StoreSettings>;
+    return {
+      ...DEFAULT_SERVER_STORE_SETTINGS,
+      ...data,
+    };
+  } catch {
+    return DEFAULT_SERVER_STORE_SETTINGS;
+  }
+}
+
+async function fetchPublicActiveProducts(productIds: string[]): Promise<Map<string, MerchandiseProduct>> {
+  const result = new Map<string, MerchandiseProduct>();
+  if (!FIREBASE_PROJECT_ID || productIds.length === 0) return result;
+  const uniqueIds = [...new Set(productIds.filter((id) => /^[a-zA-Z0-9_-]{1,80}$/.test(id)))].slice(0, 30);
+  await Promise.all(
+    uniqueIds.map(async (id) => {
+      try {
+        const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/merchandiseProducts/${encodeURIComponent(id)}`;
+        const resp = await fetch(url);
+        if (!resp.ok) return;
+        const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
+        const fields = decodeFirestoreFields(docJson.fields);
+        if (fields.active !== true) return;
+        result.set(id, {
+          id,
+          slug: String(fields.slug || id),
+          name: String(fields.name || ''),
+          nameHi: typeof fields.nameHi === 'string' ? fields.nameHi : undefined,
+          category: String(fields.category || 'Apparel'),
+          description: String(fields.description || ''),
+          descriptionHi: typeof fields.descriptionHi === 'string' ? fields.descriptionHi : undefined,
+          images: Array.isArray(fields.images) ? fields.images.map(String) : [],
+          priceINR: Number(fields.priceINR || 0),
+          sizes: Array.isArray(fields.sizes) ? fields.sizes.map(String) : ['Free Size'],
+          colors: Array.isArray(fields.colors) ? fields.colors.map(String) : ['Official Navy'],
+          variantStock:
+            fields.variantStock && typeof fields.variantStock === 'object'
+              ? (fields.variantStock as Record<string, number>)
+              : undefined,
+          totalStock: Number(fields.totalStock || 0),
+          active: true,
+          featured: Boolean(fields.featured),
+          allowCod: Boolean(fields.allowCod),
+          badgeText: typeof fields.badgeText === 'string' ? fields.badgeText : undefined,
+        });
+      } catch {
+        // Ignore individual lookup failure; validation will reject missing product
+      }
+    })
+  );
+  return result;
+}
 
 function getAdminAuth() {
   if (!FIREBASE_PROJECT_ID || FIREBASE_PROJECT_ID === 'remixed-project-id') {
@@ -279,6 +398,196 @@ async function startServer() {
     } catch {
       res.status(401).json({ authorized: false, error: 'Invalid Firebase authentication token.' });
     }
+  });
+
+  // Official Merchandise Store Gateway & Server-Authoritative Pricing Validation
+  app.get('/api/merchandise/gateway-status', (_req, res) => {
+    const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
+    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    res.json({
+      razorpayConfigured: Boolean(keyId && keySecret),
+      keyId: keyId || null,
+    });
+  });
+
+  app.post('/api/merchandise/validate-order', async (req, res) => {
+    const clientIp = resolveClientIp(req);
+    const rateDecision = limiter.checkAndRecord(`merch_validate:${clientIp}`, 30, 5 * 60 * 1000);
+    if (!rateDecision.allowed) {
+      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+      res.status(429).json({
+        valid: false,
+        error: `Too many requests. Wait ${rateDecision.retryAfterSeconds} seconds.`,
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      items?: Array<{ productId?: string; size?: string; color?: string; quantity?: number }>;
+    };
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length === 0 || rawItems.length > 30) {
+      res.status(400).json({ valid: false, error: 'Order must contain between 1 and 30 line items.' });
+      return;
+    }
+
+    try {
+      const productIds = rawItems.map((it) => String(it.productId || ''));
+      const [storeSettings, productMap] = await Promise.all([
+        fetchPublicStoreSettings(),
+        fetchPublicActiveProducts(productIds),
+      ]);
+
+      const lines = rawItems.map((it) => {
+        const productId = String(it.productId || '').trim();
+        const product = productMap.get(productId);
+        if (!product) {
+          throw new Error(`Requested merchandise item (${productId || 'unknown'}) is unavailable or inactive.`);
+        }
+        return {
+          product,
+          size: String(it.size || ''),
+          color: String(it.color || ''),
+          quantity: Number(it.quantity || 0),
+        };
+      });
+
+      const calculated = calculateMerchandiseTotals(lines, storeSettings);
+      res.json({
+        valid: true,
+        ...calculated,
+        testMode: storeSettings.testMode,
+      });
+    } catch (err) {
+      res.status(400).json({
+        valid: false,
+        error: err instanceof Error ? err.message : 'Unable to validate merchandise order.',
+      });
+    }
+  });
+
+  app.post('/api/merchandise/razorpay/create-order', async (req, res) => {
+    const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
+    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    if (!keyId || !keySecret) {
+      res.status(503).json({
+        error: 'Live Razorpay gateway credentials are not configured on the server.',
+      });
+      return;
+    }
+
+    const clientIp = resolveClientIp(req);
+    const rateDecision = limiter.checkAndRecord(`razorpay_create:${clientIp}`, 12, 10 * 60 * 1000);
+    if (!rateDecision.allowed) {
+      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+      res.status(429).json({
+        error: `Too many payment requests. Wait ${rateDecision.retryAfterSeconds} seconds.`,
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      items?: Array<{ productId?: string; size?: string; color?: string; quantity?: number }>;
+      receipt?: string;
+    };
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length === 0 || rawItems.length > 30) {
+      res.status(400).json({ error: 'Order must contain between 1 and 30 line items.' });
+      return;
+    }
+
+    try {
+      const productIds = rawItems.map((it) => String(it.productId || ''));
+      const [storeSettings, productMap] = await Promise.all([
+        fetchPublicStoreSettings(),
+        fetchPublicActiveProducts(productIds),
+      ]);
+      const lines = rawItems.map((it) => {
+        const productId = String(it.productId || '').trim();
+        const product = productMap.get(productId);
+        if (!product) {
+          throw new Error(`Requested merchandise item (${productId || 'unknown'}) is unavailable or inactive.`);
+        }
+        return {
+          product,
+          size: String(it.size || ''),
+          color: String(it.color || ''),
+          quantity: Number(it.quantity || 0),
+        };
+      });
+
+      const calculated = calculateMerchandiseTotals(lines, storeSettings);
+      const amountPaise = Math.max(100, Math.round(calculated.totalINR * 100));
+      const safeReceipt = String(body.receipt || `nss_ord_${Date.now()}`)
+        .replace(/[^a-zA-Z0-9_-]/g, '')
+        .slice(0, 40);
+
+      const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+      const rzpResp = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authHeader}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: amountPaise,
+          currency: 'INR',
+          receipt: safeReceipt,
+        }),
+      });
+
+      if (!rzpResp.ok) {
+        res.status(502).json({ error: 'Unable to initiate Razorpay payment order.' });
+        return;
+      }
+
+      const rzpOrder = (await rzpResp.json()) as { id?: string; amount?: number; currency?: string };
+      res.json({
+        orderId: rzpOrder.id,
+        amount: rzpOrder.amount,
+        currency: rzpOrder.currency || 'INR',
+        keyId,
+        calculated,
+      });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Unable to create Razorpay payment order.',
+      });
+    }
+  });
+
+  app.post('/api/merchandise/razorpay/verify', (req, res) => {
+    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    if (!keySecret) {
+      res.status(503).json({ verified: false, error: 'Razorpay secret is not configured.' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      razorpay_order_id?: string;
+      razorpay_payment_id?: string;
+      razorpay_signature?: string;
+    };
+    const orderId = String(body.razorpay_order_id || '').trim();
+    const paymentId = String(body.razorpay_payment_id || '').trim();
+    const signature = String(body.razorpay_signature || '').trim();
+    if (!orderId || !paymentId || !signature) {
+      res.status(400).json({ verified: false, error: 'Missing Razorpay verification fields.' });
+      return;
+    }
+
+    const expectedHex = crypto
+      .createHmac('sha256', keySecret)
+      .update(`${orderId}|${paymentId}`)
+      .digest('hex');
+
+    const sigBuf = Buffer.from(signature, 'utf8');
+    const expBuf = Buffer.from(expectedHex, 'utf8');
+    const verified = sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+    if (!verified) {
+      res.status(400).json({ verified: false, error: 'Payment signature mismatch.' });
+      return;
+    }
+    res.json({ verified: true, orderId, paymentId, signature });
   });
 
   // Return JSON 404 for unknown /api routes rather than falling through to SPA HTML

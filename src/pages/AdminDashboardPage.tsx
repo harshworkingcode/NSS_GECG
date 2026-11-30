@@ -1,20 +1,25 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import {
   Award,
   BarChart3,
   Bell,
+  BookOpen,
   Calendar,
   CheckSquare,
+  ChevronDown,
   FileText,
   Globe,
+  HelpCircle,
   Image,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageSquare,
+  Search,
   Settings,
   Shield,
+  ShoppingBag,
   Trophy,
   Users,
   X,
@@ -25,13 +30,17 @@ import type {
   Achievement,
   AdminRoleRecord,
   AttendanceRecord,
+  BlogPost,
   BloodDonorPledge,
   CertificateRecord,
   CertificateTemplate,
   ContactMessage,
   EventRegistration,
+  FaqItem,
   GalleryAlbum,
   GalleryItem,
+  MerchandiseOrder,
+  MerchandiseProduct,
   NssActivity,
   NssEvent,
   NssNotice,
@@ -63,6 +72,8 @@ import {
   AdminRolesTranslationsPanel,
   AdminTeamPanel,
 } from '../components/admin/AdminCmsCommsPanels';
+import { AdminBlogFaqPanel } from '../components/admin/AdminBlogFaqPanel';
+import { AdminMerchandisePanel } from '../components/admin/AdminMerchandisePanel';
 
 interface AdminDashboardPageProps {
   settings: SiteSettings;
@@ -72,22 +83,75 @@ interface AdminDashboardPageProps {
   onRefreshSiteContent: () => Promise<void>;
 }
 
-const SIDEBAR_ITEMS: { key: AdminTabKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { key: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { key: 'analytics', label: 'Analytics', icon: BarChart3 },
-  { key: 'volunteers', label: 'Volunteers & Applications', icon: Users },
-  { key: 'events', label: 'Events & Registrations', icon: Calendar },
-  { key: 'attendance', label: 'Attendance & Hours', icon: CheckSquare },
-  { key: 'certificates', label: 'Certificates & Verify', icon: Award },
-  { key: 'activities', label: 'Activities & Reports', icon: FileText },
-  { key: 'gallery', label: 'Digital Gallery', icon: Image },
-  { key: 'notices', label: 'Notice Board', icon: Bell },
-  { key: 'achievements', label: 'Achievements', icon: Trophy },
-  { key: 'team', label: 'Team Directory', icon: Users },
-  { key: 'content', label: 'Website Content & Stats', icon: Settings },
-  { key: 'communications', label: 'Messages & Blood Donors', icon: MessageSquare },
-  { key: 'roles', label: 'Roles & Languages', icon: Globe },
+interface SidebarGroup {
+  id: string;
+  title: string;
+  items: { key: AdminTabKey; label: string; icon: React.ComponentType<{ className?: string }> }[];
+}
+
+const SIDEBAR_GROUPS: SidebarGroup[] = [
+  {
+    id: 'grp_overview',
+    title: 'Overview',
+    items: [
+      { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { key: 'analytics', label: 'Analytics', icon: BarChart3 },
+    ],
+  },
+  {
+    id: 'grp_volunteers',
+    title: 'Volunteers',
+    items: [{ key: 'volunteers', label: 'Volunteers & Applications', icon: Users }],
+  },
+  {
+    id: 'grp_programs',
+    title: 'Activities & Events',
+    items: [
+      { key: 'activities', label: 'Activities & Reports', icon: FileText },
+      { key: 'events', label: 'Events & Registrations', icon: Calendar },
+      { key: 'attendance', label: 'Attendance & Hours', icon: CheckSquare },
+    ],
+  },
+  {
+    id: 'grp_content',
+    title: 'Content',
+    items: [
+      { key: 'notices', label: 'Notice Board', icon: Bell },
+      { key: 'gallery', label: 'Digital Gallery', icon: Image },
+      { key: 'blog', label: 'Blog & Articles', icon: BookOpen },
+      { key: 'faqs', label: 'FAQ Knowledge Base', icon: HelpCircle },
+      { key: 'achievements', label: 'Achievements', icon: Trophy },
+    ],
+  },
+  {
+    id: 'grp_certs',
+    title: 'Certificates',
+    items: [{ key: 'certificates', label: 'Certificates & Verify', icon: Award }],
+  },
+  {
+    id: 'grp_store',
+    title: 'Merchandise & Orders',
+    items: [{ key: 'merchandise', label: 'Store & Orders', icon: ShoppingBag }],
+  },
+  {
+    id: 'grp_website',
+    title: 'Website',
+    items: [
+      { key: 'content', label: 'Website Content & Stats', icon: Settings },
+      { key: 'team', label: 'Team Directory', icon: Users },
+    ],
+  },
+  {
+    id: 'grp_admin',
+    title: 'Administration',
+    items: [
+      { key: 'communications', label: 'Messages & Blood Donors', icon: MessageSquare },
+      { key: 'roles', label: 'Roles & Languages', icon: Globe },
+    ],
+  },
 ];
+
+const ALL_SIDEBAR_ITEMS = SIDEBAR_GROUPS.flatMap((g) => g.items);
 
 export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   settings,
@@ -112,6 +176,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const canExportSensitive = canExportSensitiveData(role);
   const [activeTab, setActiveTab] = useState<AdminTabKey>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarQuery, setSidebarQuery] = useState('');
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(SIDEBAR_GROUPS.map((g) => [g.id, true]))
+  );
   const [loadingData, setLoadingData] = useState(false);
   const [feedback, setFeedback] = useState<{ msg: string; isError: boolean } | null>(null);
 
@@ -126,6 +194,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [notices, setNotices] = useState<NssNotice[]>([]);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [team, setTeam] = useState<TeamMember[]>([]);
+  const [blogPosts, setBlogPosts] = useState<BlogPost[]>([]);
+  const [faqs, setFaqs] = useState<FaqItem[]>([]);
+  const [merchandiseProducts, setMerchandiseProducts] = useState<MerchandiseProduct[]>([]);
+  const [merchandiseOrders, setMerchandiseOrders] = useState<MerchandiseOrder[]>([]);
   const [templates, setTemplates] = useState<CertificateTemplate[]>([]);
   const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
   const [bloodDonors, setBloodDonors] = useState<BloodDonorPledge[]>([]);
@@ -148,6 +220,10 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       setNotices(data.notices);
       setAchievements(data.achievements);
       setTeam(data.team);
+      setBlogPosts(data.blogPosts);
+      setFaqs(data.faqs);
+      setMerchandiseProducts(data.merchandiseProducts);
+      setMerchandiseOrders(data.merchandiseOrders);
       setTemplates(data.templates);
       setCertificates(data.certificates);
       setBloodDonors(data.bloodDonors);
@@ -173,6 +249,18 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setFeedback({ msg, isError });
     window.setTimeout(() => setFeedback(null), 6000);
   };
+
+  const filteredGroups = useMemo(() => {
+    const q = sidebarQuery.trim().toLowerCase();
+    if (!q) return SIDEBAR_GROUPS;
+    return SIDEBAR_GROUPS.map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (item) =>
+          item.label.toLowerCase().includes(q) || g.title.toLowerCase().includes(q)
+      ),
+    })).filter((g) => g.items.length > 0);
+  }, [sidebarQuery]);
 
   if (authLoading) {
     return (
@@ -221,7 +309,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     );
   }
 
-  const activeNavItem = SIDEBAR_ITEMS.find((item) => item.key === activeTab);
+  const activeNavItem = ALL_SIDEBAR_ITEMS.find((item) => item.key === activeTab);
 
   return (
     <div className="min-h-screen bg-[#F3F5F7] flex flex-col lg:flex-row">
@@ -241,14 +329,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         </button>
       </div>
 
-      {/* Sidebar */}
+      {/* Collapsible 8-Group Sidebar */}
       <aside
         className={`${
           sidebarOpen ? 'block' : 'hidden'
-        } lg:block w-full lg:w-64 bg-[#14213D] text-white shrink-0 flex flex-col justify-between`}
+        } lg:flex w-full lg:w-64 bg-[#14213D] text-white shrink-0 flex-col justify-between`}
       >
-        <div className="p-4 space-y-6">
-          <div className="hidden lg:block px-2 pt-2 pb-4 border-b border-[#1E3158]">
+        <div className="p-4 space-y-4">
+          <div className="hidden lg:block px-2 pt-2 pb-3 border-b border-[#1E3158]">
             <p className="font-heading text-base font-bold text-white">NSS Admin Console</p>
             <p className="text-[11px] text-[#D4A017] font-semibold uppercase tracking-wider mt-0.5">
               {role?.replace('_', ' ')}
@@ -256,27 +344,64 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             <p className="text-xs text-slate-300 truncate mt-1">{user.email}</p>
           </div>
 
-          <nav className="space-y-1" aria-label="Admin sections">
-            {SIDEBAR_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.key;
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+            <input
+              type="search"
+              value={sidebarQuery}
+              onChange={(e) => setSidebarQuery(e.target.value)}
+              placeholder="Filter modules..."
+              aria-label="Filter admin modules"
+              className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-[#1E3158] border border-slate-600/60 rounded-md text-white placeholder-slate-400 focus:outline-none focus:border-slate-400"
+            />
+          </div>
+
+          <nav className="space-y-2" aria-label="Admin sections">
+            {filteredGroups.map((group) => {
+              const isOpen = sidebarQuery.trim().length > 0 ? true : openGroups[group.id] !== false;
               return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(item.key);
-                    setSidebarOpen(false);
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-md transition-colors text-left ${
-                    isActive
-                      ? 'bg-[#D71920] text-white font-semibold'
-                      : 'text-slate-200 hover:bg-[#1E3158] hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
-                </button>
+                <div key={group.id} className="space-y-0.5">
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() =>
+                      setOpenGroups((prev) => ({ ...prev, [group.id]: !isOpen }))
+                    }
+                    className="w-full flex items-center justify-between px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 hover:text-white transition-colors"
+                  >
+                    <span>{group.title}</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="space-y-0.5">
+                      {group.items.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = activeTab === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => {
+                              setActiveTab(item.key);
+                              setSidebarOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-md transition-colors text-left ${
+                              isActive
+                                ? 'bg-[#D71920] text-white font-semibold'
+                                : 'text-slate-200 hover:bg-[#1E3158] hover:text-white'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </nav>
@@ -288,7 +413,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             onClick={() => void logout()}
             className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[#1E3158] rounded-md"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-4 h-4" aria-hidden="true" />
             <span>Sign Out</span>
           </button>
         </div>
@@ -413,9 +538,30 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           />
         )}
 
+        {(activeTab === 'blog' || activeTab === 'faqs') && (
+          <AdminBlogFaqPanel
+            mode={activeTab}
+            blogPosts={blogPosts}
+            faqs={faqs}
+            onRefresh={loadData}
+            onFeedback={showFeedback}
+          />
+        )}
+
         {activeTab === 'achievements' && (
           <AdminAchievementsPanel
             achievements={achievements}
+            onRefresh={loadData}
+            onFeedback={showFeedback}
+          />
+        )}
+
+        {activeTab === 'merchandise' && (
+          <AdminMerchandisePanel
+            products={merchandiseProducts}
+            orders={merchandiseOrders}
+            updatedByUid={user.uid}
+            canExportSensitive={canExportSensitive}
             onRefresh={loadData}
             onFeedback={showFeedback}
           />

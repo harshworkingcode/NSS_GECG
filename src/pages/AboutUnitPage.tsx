@@ -7,9 +7,10 @@ import { SafeImage } from '../components/SafeImage';
 
 interface AboutUnitPageProps {
   settings: SiteSettings;
+  embedded?: boolean;
 }
 
-export const AboutUnitPage: React.FC<AboutUnitPageProps> = ({ settings }) => {
+export const AboutUnitPage: React.FC<AboutUnitPageProps> = ({ settings, embedded = false }) => {
   const { t, pickText } = useI18n();
 
   const intro = pickText(settings.aboutUnitIntro, settings.aboutUnitIntroHi, t.aboutUnit.defaultIntro);
@@ -18,19 +19,21 @@ export const AboutUnitPage: React.FC<AboutUnitPageProps> = ({ settings }) => {
 
   return (
     <div className="bg-white">
-      <section className="bg-[#F3F5F7] border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#D71920]">
-            {t.brand.collegeName}
-          </p>
-          <h1 className="mt-2 font-heading text-3xl sm:text-4xl font-bold text-[#14213D]">
-            {t.aboutUnit.pageTitle}
-          </h1>
-          <p className="mt-3 text-base text-[#6B7280] max-w-3xl leading-relaxed">
-            {t.aboutUnit.pageSubtitle}
-          </p>
-        </div>
-      </section>
+      {!embedded && (
+        <section className="bg-[#F3F5F7] border-b border-slate-200">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16">
+            <p className="text-xs font-semibold uppercase tracking-widest text-[#D71920]">
+              {t.brand.collegeName}
+            </p>
+            <h1 className="mt-2 font-heading text-3xl sm:text-4xl font-bold text-[#14213D]">
+              {t.aboutUnit.pageTitle}
+            </h1>
+            <p className="mt-3 text-base text-[#6B7280] max-w-3xl leading-relaxed">
+              {t.aboutUnit.pageSubtitle}
+            </p>
+          </div>
+        </section>
+      )}
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14 space-y-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { MotionConfig } from 'motion/react';
 import {
   DEFAULT_CONTACT_INFO,
   DEFAULT_LEGAL_CONTENT,
@@ -8,6 +9,8 @@ import {
   getSiteContentDoc,
 } from './firebase/services';
 import type { SiteContactInfo, SiteLegalContent, SiteSettings, SiteStatistics } from './types/nss';
+import { MerchandiseProvider } from './context/MerchandiseContext';
+import { CartDrawer } from './components/CartDrawer';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { SeoManager } from './components/SeoManager';
@@ -15,6 +18,7 @@ import { PageRouteSkeleton } from './components/PageFeedback';
 import { HomePage } from './pages/HomePage';
 
 // Route-level code splitting for mobile/low-bandwidth optimization
+const AboutHubPage = lazy(() => import('./pages/AboutHubPage').then((m) => ({ default: m.AboutHubPage })));
 const AboutNssPage = lazy(() => import('./pages/AboutNssPage').then((m) => ({ default: m.AboutNssPage })));
 const AboutUnitPage = lazy(() => import('./pages/AboutUnitPage').then((m) => ({ default: m.AboutUnitPage })));
 const TeamPage = lazy(() => import('./pages/TeamPage').then((m) => ({ default: m.TeamPage })));
@@ -23,6 +27,24 @@ const ActivityDetailPage = lazy(() =>
   import('./pages/ActivityDetailPage').then((m) => ({ default: m.ActivityDetailPage }))
 );
 const EventsPage = lazy(() => import('./pages/EventsPage').then((m) => ({ default: m.EventsPage })));
+const CommunityHubPage = lazy(() =>
+  import('./pages/CommunityHubPage').then((m) => ({ default: m.CommunityHubPage }))
+);
+const ResourcesHubPage = lazy(() =>
+  import('./pages/ResourcesHubPage').then((m) => ({ default: m.ResourcesHubPage }))
+);
+const BlogPage = lazy(() => import('./pages/BlogPage').then((m) => ({ default: m.BlogPage })));
+const BlogDetailPage = lazy(() => import('./pages/BlogDetailPage').then((m) => ({ default: m.BlogDetailPage })));
+const FaqPage = lazy(() => import('./pages/FaqPage').then((m) => ({ default: m.FaqPage })));
+const MerchandisePage = lazy(() =>
+  import('./pages/MerchandisePage').then((m) => ({ default: m.MerchandisePage }))
+);
+const MerchandiseDetailPage = lazy(() =>
+  import('./pages/MerchandiseDetailPage').then((m) => ({ default: m.MerchandiseDetailPage }))
+);
+const CheckoutCartPage = lazy(() =>
+  import('./pages/CheckoutCartPage').then((m) => ({ default: m.CheckoutCartPage }))
+);
 const GalleryPage = lazy(() => import('./pages/GalleryPage').then((m) => ({ default: m.GalleryPage })));
 const AchievementsPage = lazy(() =>
   import('./pages/AchievementsPage').then((m) => ({ default: m.AchievementsPage }))
@@ -94,77 +116,93 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#252525]">
-      <SeoManager contact={contactInfo} settings={settings} />
-      <ScrollToTop />
+    <MotionConfig reducedMotion="user">
+      <MerchandiseProvider>
+        <div className="min-h-screen flex flex-col bg-white text-[#252525]">
+          <SeoManager contact={contactInfo} settings={settings} />
+          <ScrollToTop />
 
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[#14213D] focus:text-white focus:text-xs focus:font-semibold focus:rounded-md focus:shadow-lg"
-      >
-        Skip to main content
-      </a>
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[#14213D] focus:text-white focus:text-xs focus:font-semibold focus:rounded-md focus:shadow-lg"
+          >
+            Skip to main content
+          </a>
 
-      {mapsQuotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
+          {mapsQuotaExceeded && (
+            <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+              <span>
+                Google Maps Platform quota reached. If you are the app owner, visit{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-amber-950 hover:text-amber-800"
+                >
+                  maps developer site
+                </a>{' '}
+                for instructions to update your account.
+              </span>
+            </div>
+          )}
 
-      <Navbar settings={settings} />
+          <Navbar settings={settings} />
+          <CartDrawer />
 
-      <main id="main-content" tabIndex={-1} className="flex-1">
-        <Suspense fallback={<PageRouteSkeleton />}>
-          <Routes>
-            <Route path="/" element={<HomePage settings={settings} statistics={statistics} />} />
-            <Route path="/about-nss" element={<AboutNssPage />} />
-            <Route path="/about-unit" element={<AboutUnitPage settings={settings} />} />
-            <Route path="/team" element={<TeamPage />} />
-            <Route path="/activities" element={<ActivitiesPage />} />
-            <Route path="/activities/:id" element={<ActivityDetailPage />} />
-            <Route path="/events" element={<EventsPage />} />
-            <Route path="/gallery" element={<GalleryPage />} />
-            <Route path="/achievements" element={<AchievementsPage />} />
-            <Route path="/notices" element={<NoticesPage />} />
-            <Route path="/register" element={<VolunteerRegistrationPage />} />
-            <Route path="/volunteer" element={<VolunteerPortalPage />} />
-            <Route path="/certificate-verify" element={<CertificateVerifyPage />} />
-            <Route path="/blood-donation" element={<BloodDonationPage />} />
-            <Route path="/contact" element={<ContactPage contact={contactInfo} />} />
-            <Route path="/privacy" element={<PrivacyPolicyPage legal={legalContent} />} />
-            <Route path="/terms" element={<TermsPage legal={legalContent} />} />
-            <Route path="/admin/login" element={<AdminLoginPage />} />
-            <Route path="/admin/forgot-password" element={<AdminForgotPasswordPage />} />
-            <Route
-              path="/admin/dashboard"
-              element={
-                <AdminDashboardPage
-                  settings={settings}
-                  statistics={statistics}
-                  contactInfo={contactInfo}
-                  legalContent={legalContent}
-                  onRefreshSiteContent={loadSiteContent}
+          <main id="main-content" tabIndex={-1} className="flex-1">
+            <Suspense fallback={<PageRouteSkeleton />}>
+              <Routes>
+                <Route path="/" element={<HomePage settings={settings} statistics={statistics} />} />
+                <Route path="/about" element={<AboutHubPage settings={settings} />} />
+                <Route path="/about-nss" element={<AboutNssPage />} />
+                <Route path="/about-unit" element={<AboutUnitPage settings={settings} />} />
+                <Route path="/team" element={<TeamPage />} />
+                <Route path="/activities" element={<ActivitiesPage />} />
+                <Route path="/activities/:id" element={<ActivityDetailPage />} />
+                <Route path="/events" element={<EventsPage />} />
+                <Route path="/community" element={<CommunityHubPage />} />
+                <Route path="/resources" element={<ResourcesHubPage />} />
+                <Route path="/blog" element={<BlogPage />} />
+                <Route path="/blog/:slug" element={<BlogDetailPage />} />
+                <Route path="/faqs" element={<FaqPage />} />
+                <Route path="/merchandise" element={<MerchandisePage />} />
+                <Route path="/merchandise/:id" element={<MerchandiseDetailPage />} />
+                <Route path="/cart" element={<CheckoutCartPage mode="cart" />} />
+                <Route path="/checkout" element={<CheckoutCartPage mode="checkout" />} />
+                <Route path="/orders" element={<CheckoutCartPage mode="orders" />} />
+                <Route path="/gallery" element={<GalleryPage />} />
+                <Route path="/achievements" element={<AchievementsPage />} />
+                <Route path="/notices" element={<NoticesPage />} />
+                <Route path="/register" element={<VolunteerRegistrationPage />} />
+                <Route path="/volunteer" element={<VolunteerPortalPage />} />
+                <Route path="/certificate-verify" element={<CertificateVerifyPage />} />
+                <Route path="/blood-donation" element={<BloodDonationPage />} />
+                <Route path="/contact" element={<ContactPage contact={contactInfo} />} />
+                <Route path="/privacy" element={<PrivacyPolicyPage legal={legalContent} />} />
+                <Route path="/terms" element={<TermsPage legal={legalContent} />} />
+                <Route path="/admin/login" element={<AdminLoginPage />} />
+                <Route path="/admin/forgot-password" element={<AdminForgotPasswordPage />} />
+                <Route
+                  path="/admin/dashboard"
+                  element={
+                    <AdminDashboardPage
+                      settings={settings}
+                      statistics={statistics}
+                      contactInfo={contactInfo}
+                      legalContent={legalContent}
+                      onRefreshSiteContent={loadSiteContent}
+                    />
+                  }
                 />
-              }
-            />
-            <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
-      </main>
+                <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+          </main>
 
-      <Footer settings={settings} contact={contactInfo} />
-    </div>
+          <Footer settings={settings} contact={contactInfo} />
+        </div>
+      </MerchandiseProvider>
+    </MotionConfig>
   );
 }

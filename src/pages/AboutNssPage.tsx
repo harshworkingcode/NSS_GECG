@@ -3,25 +3,26 @@ import { Link } from 'react-router-dom';
 import { ArrowRight, CheckCircle2 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 
-export const AboutNssPage: React.FC = () => {
+export const AboutNssPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { t } = useI18n();
 
   return (
     <div className="bg-white">
-      {/* Header Band */}
-      <section className="bg-[#F3F5F7] border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#D71920]">
-            {t.brand.motto}
-          </p>
-          <h1 className="mt-2 font-heading text-3xl sm:text-4xl font-bold text-[#14213D]">
-            {t.aboutNss.pageTitle}
-          </h1>
-          <p className="mt-3 text-base text-[#6B7280] max-w-3xl leading-relaxed">
-            {t.aboutNss.pageSubtitle}
-          </p>
-        </div>
-      </section>
+      {!embedded && (
+        <section className="bg-[#F3F5F7] border-b border-slate-200">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 lg:py-16">
+            <p className="text-xs font-semibold uppercase tracking-widest text-[#D71920]">
+              {t.brand.motto}
+            </p>
+            <h1 className="mt-2 font-heading text-3xl sm:text-4xl font-bold text-[#14213D]">
+              {t.aboutNss.pageTitle}
+            </h1>
+            <p className="mt-3 text-base text-[#6B7280] max-w-3xl leading-relaxed">
+              {t.aboutNss.pageSubtitle}
+            </p>
+          </div>
+        </section>
+      )}
 
       {/* Main Content */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14 space-y-14">

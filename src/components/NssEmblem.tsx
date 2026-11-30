@@ -1,60 +1,88 @@
 import React from 'react';
 import { isSafeUrl } from '../utils/validation';
 
+export const OFFICIAL_NSS_LOGO = '/assets/aistudio/image_603871f0.png';
+export const OFFICIAL_COLLEGE_LOGO = '/assets/aistudio/image_4b31e493.png';
+
 interface NssEmblemProps {
   logoUrl?: string;
   size?: 'sm' | 'md' | 'lg';
-  showPlaceholderCaption?: boolean;
 }
 
-export const NssEmblem: React.FC<NssEmblemProps> = ({
-  logoUrl,
-  size = 'md',
-  showPlaceholderCaption = false,
-}) => {
-  const dim = size === 'sm' ? 'w-9 h-9' : size === 'lg' ? 'w-20 h-20' : 'w-11 h-11';
-
-  if (logoUrl && logoUrl.trim() && isSafeUrl(logoUrl)) {
-    return (
-      <img
-        src={logoUrl}
-        alt="Official NSS GEC Godda Emblem"
-        referrerPolicy="no-referrer"
-        className={`${dim} rounded-full object-contain bg-white border border-slate-200 shrink-0`}
-      />
-    );
-  }
+export const NssEmblem: React.FC<NssEmblemProps> = ({ logoUrl, size = 'md' }) => {
+  const dim = size === 'sm' ? 'w-9 h-9' : size === 'lg' ? 'w-16 h-16' : 'w-11 h-11';
+  const resolved = logoUrl && logoUrl.trim() && isSafeUrl(logoUrl) ? logoUrl.trim() : OFFICIAL_NSS_LOGO;
 
   return (
-    <div className="inline-flex items-center gap-2.5 shrink-0">
-      <div
-        className={`${dim} rounded-full border-2 border-[#14213D] bg-white flex items-center justify-center relative shrink-0`}
-        title="NSS Logo Placeholder — Official NSS emblem to be uploaded in Admin Settings"
-        role="img"
-        aria-label="NSS Emblem Placeholder"
-      >
-        <svg viewBox="0 0 64 64" className="w-4/5 h-4/5" aria-hidden="true">
-          <circle cx="32" cy="32" r="28" fill="none" stroke="#D71920" strokeWidth="3.5" />
-          <circle cx="32" cy="32" r="19" fill="none" stroke="#14213D" strokeWidth="2.5" />
-          <circle cx="32" cy="32" r="4" fill="#D71920" />
-          {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
-            <line
-              key={angle}
-              x1="32"
-              y1="32"
-              x2={32 + 18 * Math.cos((angle * Math.PI) / 180)}
-              y2={32 + 18 * Math.sin((angle * Math.PI) / 180)}
-              stroke="#14213D"
-              strokeWidth="1.8"
-            />
-          ))}
-        </svg>
+    <img
+      src={resolved}
+      alt="Official National Service Scheme (NSS) Logo"
+      referrerPolicy="no-referrer"
+      className={`${dim} object-contain rounded-full bg-white shrink-0`}
+    />
+  );
+};
+
+interface InstitutionalBrandLockupProps {
+  nssLogoUrl?: string;
+  collegeLogoUrl?: string;
+  darkSurface?: boolean;
+  compact?: boolean;
+}
+
+/**
+ * Renders the mandatory dual institutional emblem lockup:
+ * Official NSS Logo first -> translucent vertical divider -> College Logo,
+ * paired with unstretched institutional typography.
+ */
+export const InstitutionalBrandLockup: React.FC<InstitutionalBrandLockupProps> = ({
+  nssLogoUrl,
+  collegeLogoUrl,
+  darkSurface = false,
+  compact = false,
+}) => {
+  const nssSrc =
+    nssLogoUrl && nssLogoUrl.trim() && isSafeUrl(nssLogoUrl) ? nssLogoUrl.trim() : OFFICIAL_NSS_LOGO;
+  const collegeSrc =
+    collegeLogoUrl && collegeLogoUrl.trim() && isSafeUrl(collegeLogoUrl)
+      ? collegeLogoUrl.trim()
+      : OFFICIAL_COLLEGE_LOGO;
+
+  const logoSize = compact ? 'w-8 h-8' : 'w-7 h-7 sm:w-10 sm:h-10';
+  const dividerClass = darkSurface ? 'bg-white/30' : 'bg-slate-300/75';
+  const primaryText = darkSurface ? 'text-white' : 'text-[#14213D]';
+  const secondaryText = darkSurface ? 'text-slate-200' : 'text-[#D71920]';
+
+  return (
+    <div className="flex items-center gap-2 sm:gap-3 min-w-0 max-w-full">
+      <div className="inline-flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <img
+          src={nssSrc}
+          alt="National Service Scheme (NSS) Emblem"
+          referrerPolicy="no-referrer"
+          className={`${logoSize} object-contain rounded-full bg-white p-0.5 shrink-0`}
+        />
+        <span className={`w-px h-6 sm:h-7 ${dividerClass} shrink-0`} aria-hidden="true" />
+        <img
+          src={collegeSrc}
+          alt="Government Engineering College Godda Emblem"
+          referrerPolicy="no-referrer"
+          className={`${logoSize} object-contain rounded-full bg-white p-0.5 shrink-0`}
+        />
       </div>
-      {showPlaceholderCaption && (
-        <span className="text-[11px] text-[#6B7280] leading-tight max-w-[160px]">
-          Official NSS logo placeholder (upload in Admin Settings)
-        </span>
-      )}
+
+      <div className="min-w-0 flex-1 leading-[1.18]">
+        <p
+          className={`font-heading text-[10px] sm:text-xs font-bold tracking-tight break-words ${primaryText}`}
+        >
+          GOVERNMENT ENGINEERING COLLEGE GODDA
+        </p>
+        <p
+          className={`text-[9.5px] sm:text-[11px] font-semibold tracking-wide break-words ${secondaryText}`}
+        >
+          NATIONAL SERVICE SCHEME (NSS)
+        </p>
+      </div>
     </div>
   );
 };

@@ -21,7 +21,7 @@ const TEAM_CATEGORIES = [
   'Active Volunteers',
 ];
 
-export const TeamPage: React.FC = () => {
+export const TeamPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { t } = useI18n();
   const pageStep = useMemo(() => {
     const conn =
@@ -66,14 +66,16 @@ export const TeamPage: React.FC = () => {
 
   return (
     <div className="bg-white min-h-[70vh]">
-      <section className="bg-[#F3F5F7] border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
-          <h1 className="font-heading text-3xl sm:text-4xl font-bold text-[#14213D]">
-            {t.team.pageTitle}
-          </h1>
-          <p className="mt-2 text-base text-[#6B7280] max-w-2xl">{t.team.pageSubtitle}</p>
-        </div>
-      </section>
+      {!embedded && (
+        <section className="bg-[#F3F5F7] border-b border-slate-200">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12">
+            <h1 className="font-heading text-3xl sm:text-4xl font-bold text-[#14213D]">
+              {t.team.pageTitle}
+            </h1>
+            <p className="mt-2 text-base text-[#6B7280] max-w-2xl">{t.team.pageSubtitle}</p>
+          </div>
+        </section>
+      )}
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
         {/* Category Filter */}

@@ -5,6 +5,21 @@ interface ErrorBoundaryState {
   message: string;
 }
 
+const STALE_RELOAD_KEY = 'nss_stale_chunk_reload_at';
+
+function isStaleModuleMismatchError(error: Error | undefined): boolean {
+  const msg = error?.message || '';
+  return (
+    msg.includes('Invalid hook call') ||
+    msg.includes("Cannot read properties of null (reading 'useState')") ||
+    msg.includes("Cannot read properties of null (reading 'useContext')") ||
+    msg.includes("Cannot read properties of null (reading 'useRef')") ||
+    msg.includes("Cannot read properties of null (reading 'useEffect')") ||
+    msg.includes('Failed to fetch dynamically imported module') ||
+    msg.includes('Importing a module script failed')
+  );
+}
+
 export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, ErrorBoundaryState> {
   constructor(props: { children: React.ReactNode }) {
     super(props);
@@ -20,6 +35,18 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
   componentDidCatch(error: Error) {
     console.error('Application ErrorBoundary caught:', error);
+    if (typeof window !== 'undefined' && isStaleModuleMismatchError(error)) {
+      try {
+        const lastReload = Number(sessionStorage.getItem(STALE_RELOAD_KEY) || '0');
+        const now = Date.now();
+        if (!Number.isFinite(lastReload) || now - lastReload > 15_000) {
+          sessionStorage.setItem(STALE_RELOAD_KEY, String(now));
+          window.location.reload();
+        }
+      } catch {
+        // Ignore sessionStorage unavailable errors and render fallback UI
+      }
+    }
   }
 
   render() {

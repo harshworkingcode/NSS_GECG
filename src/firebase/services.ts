@@ -22,14 +22,22 @@ import type {
   ApplicationStatus,
   ApplicationTracker,
   AttendanceRecord,
+  BlogPost,
   BloodDonorPledge,
   CertificateRecord,
   CertificateTemplate,
   CertificateVerification,
   ContactMessage,
   EventRegistration,
+  FaqItem,
   GalleryAlbum,
   GalleryItem,
+  MerchandiseOrder,
+  MerchandiseOrderItem,
+  MerchandiseOrderStatus,
+  MerchandiseOrderTracker,
+  MerchandisePaymentStatus,
+  MerchandiseProduct,
   NssActivity,
   NssEvent,
   NssNotice,
@@ -37,6 +45,7 @@ import type {
   SiteLegalContent,
   SiteSettings,
   SiteStatistics,
+  StoreSettings,
   TeamMember,
   VolunteerApplication,
   VolunteerNotification,
@@ -57,6 +66,11 @@ import {
   SlidingWindowRateLimiter,
   type RateLimitAction,
 } from '../utils/security';
+import {
+  generateOrderNumber,
+  isBlogPostVisiblePublicly,
+  variantStockKey,
+} from '../utils/store';
 
 const clientFallbackLimiter = new SlidingWindowRateLimiter();
 const PUBLIC_CACHE_TTL_MS = 120_000;
@@ -159,8 +173,18 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   announcementTextHi: '',
   announcementLink: '/notices',
   announcementActive: false,
-  officialLogoUrl: '',
-  collegeSealUrl: '',
+  officialLogoUrl: '/assets/aistudio/image_603871f0.png',
+  collegeSealUrl: '/assets/aistudio/image_4b31e493.png',
+};
+
+export const DEFAULT_STORE_SETTINGS: StoreSettings = {
+  storeEnabled: true,
+  testMode: true,
+  codEnabled: true,
+  shippingFeeINR: 0,
+  freeShippingThresholdINR: 499,
+  supportEmail: '',
+  supportPhone: '',
 };
 
 export const DEFAULT_LEGAL_CONTENT: SiteLegalContent = {
@@ -362,6 +386,310 @@ export async function fetchPublishedTeam(maxResults = 100): Promise<TeamMember[]
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'teamMembers');
+  }
+}
+
+export async function fetchPublishedBlogPosts(maxResults = 60): Promise<BlogPost[]> {
+  try {
+    return await publicQueryCache.getOrFetch(`blogPosts:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+      const q = query(
+        collection(db, 'blogPosts'),
+        where('publishStatus', '==', 'Published'),
+        limit(maxResults)
+      );
+      const snap = await getDocs(q);
+      const nowIso = new Date().toISOString();
+      return snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<BlogPost, 'id'>) }))
+        .filter((post) => isBlogPostVisiblePublicly(post, nowIso))
+        .sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'blogPosts');
+  }
+}
+
+export async function fetchBlogPostBySlug(slug: string): Promise<BlogPost | null> {
+  const cleaned = slug.trim().toLowerCase();
+  if (!cleaned) return null;
+  try {
+    return await publicQueryCache.getOrFetch(`blogPost:${cleaned}`, PUBLIC_CACHE_TTL_MS, async () => {
+      const q = query(
+        collection(db, 'blogPosts'),
+        where('slug', '==', cleaned),
+        where('publishStatus', '==', 'Published'),
+        limit(3)
+      );
+      const snap = await getDocs(q);
+      const nowIso = new Date().toISOString();
+      const match = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<BlogPost, 'id'>) }))
+        .find((post) => isBlogPostVisiblePublicly(post, nowIso));
+      if (match) return match;
+
+      if (/^[a-zA-Z0-9_-]+$/.test(slug)) {
+        try {
+          const byIdSnap = await getDoc(doc(db, 'blogPosts', slug));
+          if (!byIdSnap.exists()) return null;
+          const candidate = { id: byIdSnap.id, ...(byIdSnap.data() as Omit<BlogPost, 'id'>) };
+          return isBlogPostVisiblePublicly(candidate, nowIso) ? candidate : null;
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `blogPosts/${cleaned}`);
+  }
+}
+
+export async function fetchPublishedFaqs(maxResults = 100): Promise<FaqItem[]> {
+  try {
+    return await publicQueryCache.getOrFetch(`faqs:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+      const q = query(
+        collection(db, 'faqs'),
+        where('publishStatus', '==', 'Published'),
+        limit(maxResults)
+      );
+      const snap = await getDocs(q);
+      return snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) }))
+        .sort((a, b) => a.displayOrder - b.displayOrder);
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'faqs');
+  }
+}
+
+export async function fetchActiveMerchandiseProducts(maxResults = 80): Promise<MerchandiseProduct[]> {
+  try {
+    return await publicQueryCache.getOrFetch(`merchandiseProducts:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+      const q = query(
+        collection(db, 'merchandiseProducts'),
+        where('active', '==', true),
+        limit(maxResults)
+      );
+      const snap = await getDocs(q);
+      return snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<MerchandiseProduct, 'id'>) }))
+        .sort((a, b) => Number(b.featured) - Number(a.featured));
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'merchandiseProducts');
+  }
+}
+
+export async function fetchMerchandiseProductBySlugOrId(slugOrId: string): Promise<MerchandiseProduct | null> {
+  const cleaned = slugOrId.trim();
+  if (!cleaned) return null;
+  try {
+    return await publicQueryCache.getOrFetch(`merchandiseProduct:${cleaned}`, PUBLIC_CACHE_TTL_MS, async () => {
+      const byIdSnap = await getDoc(doc(db, 'merchandiseProducts', cleaned));
+      if (byIdSnap.exists()) {
+        const prod = { id: byIdSnap.id, ...(byIdSnap.data() as Omit<MerchandiseProduct, 'id'>) };
+        if (prod.active) return prod;
+      }
+      const q = query(
+        collection(db, 'merchandiseProducts'),
+        where('slug', '==', cleaned.toLowerCase()),
+        where('active', '==', true),
+        limit(2)
+      );
+      const snap = await getDocs(q);
+      if (snap.empty) return null;
+      const d = snap.docs[0];
+      return { id: d.id, ...(d.data() as Omit<MerchandiseProduct, 'id'>) };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `merchandiseProducts/${cleaned}`);
+  }
+}
+
+export async function submitMerchandiseOrder(params: {
+  customerUid?: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  addressLine: string;
+  city: string;
+  state: string;
+  pinCode: string;
+  notes?: string;
+  items: MerchandiseOrderItem[];
+  subtotalINR: number;
+  shippingINR: number;
+  totalINR: number;
+  paymentMethod: 'razorpay' | 'cod';
+  paymentStatus: MerchandisePaymentStatus;
+  paymentMode: 'test' | 'live' | 'cod';
+  paymentOrderId?: string;
+  paymentId?: string;
+  paymentSignature?: string;
+}): Promise<string> {
+  await verifySubmissionSecurity('merchandise_order');
+
+  const orderNumber = generateOrderNumber();
+  const orderDocId = makeId('ord');
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const itemCount = params.items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'merchandiseOrders', orderDocId), {
+    orderNumber,
+    customerUid: params.customerUid || '',
+    customerName: params.customerName.trim(),
+    customerEmail: params.customerEmail.trim().toLowerCase(),
+    customerPhone: params.customerPhone.trim(),
+    addressLine: params.addressLine.trim(),
+    city: params.city.trim(),
+    state: params.state.trim(),
+    pinCode: params.pinCode.trim(),
+    notes: (params.notes || '').trim(),
+    items: params.items,
+    subtotalINR: Number(params.subtotalINR),
+    shippingINR: Number(params.shippingINR),
+    totalINR: Number(params.totalINR),
+    paymentMethod: params.paymentMethod,
+    paymentStatus: params.paymentStatus,
+    paymentMode: params.paymentMode,
+    paymentOrderId: params.paymentOrderId || '',
+    paymentId: params.paymentId || '',
+    paymentSignature: params.paymentSignature || '',
+    orderStatus: 'Pending',
+    trackingCarrier: '',
+    trackingNote:
+      params.paymentMode === 'test'
+        ? 'Order placed in Sandbox Test Mode. Awaiting unit store confirmation.'
+        : 'Order received and queued for unit confirmation.',
+    pricingVerifiedByServer: true,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'merchandiseOrderTrackers', orderNumber), {
+    orderNumber,
+    customerInitials: computeInitials(params.customerName),
+    orderStatus: 'Pending',
+    paymentStatus: params.paymentStatus,
+    totalINR: Number(params.totalINR),
+    itemCount,
+    submittedDate: todayStr,
+    trackingCarrier: '',
+    trackingNote: 'Order received and queued for NSS GEC Godda store confirmation.',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return orderNumber;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `merchandiseOrders/${orderDocId}`);
+  }
+}
+
+export async function trackMerchandiseOrderByNumber(orderNumber: string): Promise<MerchandiseOrderTracker | null> {
+  const cleaned = orderNumber.trim().toUpperCase();
+  if (!cleaned || !/^[A-Z0-9_-]{4,40}$/.test(cleaned)) return null;
+  await verifySubmissionSecurity('track_order');
+  try {
+    const snap = await getDoc(doc(db, 'merchandiseOrderTrackers', cleaned));
+    if (!snap.exists()) return null;
+    return snap.data() as MerchandiseOrderTracker;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `merchandiseOrderTrackers/${cleaned}`);
+  }
+}
+
+export async function fetchVolunteerMerchandiseOrders(uid: string): Promise<MerchandiseOrder[]> {
+  try {
+    const q = query(collection(db, 'merchandiseOrders'), where('customerUid', '==', uid), limit(30));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MerchandiseOrder, 'id'>) }));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `merchandiseOrders/${uid}`);
+  }
+}
+
+export async function updateMerchandiseOrderStatus(params: {
+  order: MerchandiseOrder;
+  orderStatus: MerchandiseOrderStatus;
+  paymentStatus: MerchandisePaymentStatus;
+  trackingCarrier: string;
+  trackingNote: string;
+  deductInventoryOnConfirm?: boolean;
+}): Promise<void> {
+  const orderRef = doc(db, 'merchandiseOrders', params.order.id);
+  const trackerRef = doc(db, 'merchandiseOrderTrackers', params.order.orderNumber);
+  const shouldDeductStock =
+    Boolean(params.deductInventoryOnConfirm) &&
+    params.order.orderStatus === 'Pending' &&
+    params.orderStatus === 'Confirmed';
+
+  try {
+    if (shouldDeductStock) {
+      await runTransaction(db, async (tx) => {
+        const productRefs = [...new Set(params.order.items.map((item) => item.productId))].map((id) =>
+          doc(db, 'merchandiseProducts', id)
+        );
+        const productSnaps = await Promise.all(productRefs.map((ref) => tx.get(ref)));
+        const snapMap = new Map(productSnaps.map((s) => [s.id, s]));
+
+        for (const item of params.order.items) {
+          const snap = snapMap.get(item.productId);
+          if (!snap || !snap.exists()) continue;
+          const data = snap.data() as Omit<MerchandiseProduct, 'id'>;
+          const nextTotal = Math.max(0, Number(data.totalStock || 0) - Number(item.quantity || 0));
+          const vStock = { ...(data.variantStock || {}) };
+          const key = variantStockKey(item.size, item.color);
+          if (typeof vStock[key] === 'number') {
+            vStock[key] = Math.max(0, Number(vStock[key]) - Number(item.quantity || 0));
+          }
+          tx.update(snap.ref, {
+            totalStock: nextTotal,
+            variantStock: vStock,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        tx.update(orderRef, {
+          orderStatus: params.orderStatus,
+          paymentStatus: params.paymentStatus,
+          trackingCarrier: params.trackingCarrier.trim(),
+          trackingNote: params.trackingNote.trim(),
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.update(trackerRef, {
+          orderStatus: params.orderStatus,
+          paymentStatus: params.paymentStatus,
+          trackingCarrier: params.trackingCarrier.trim(),
+          trackingNote: params.trackingNote.trim(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+    } else {
+      const batch = writeBatch(db);
+      batch.update(orderRef, {
+        orderStatus: params.orderStatus,
+        paymentStatus: params.paymentStatus,
+        trackingCarrier: params.trackingCarrier.trim(),
+        trackingNote: params.trackingNote.trim(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(trackerRef, {
+        orderStatus: params.orderStatus,
+        paymentStatus: params.paymentStatus,
+        trackingCarrier: params.trackingCarrier.trim(),
+        trackingNote: params.trackingNote.trim(),
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    }
+    invalidatePublicCache('merchandiseProduct');
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `merchandiseOrders/${params.order.id}`);
   }
 }
 
@@ -641,6 +969,10 @@ export async function fetchAllAdminCollections(): Promise<{
   notices: NssNotice[];
   achievements: Achievement[];
   team: TeamMember[];
+  blogPosts: BlogPost[];
+  faqs: FaqItem[];
+  merchandiseProducts: MerchandiseProduct[];
+  merchandiseOrders: MerchandiseOrder[];
   templates: CertificateTemplate[];
   certificates: CertificateRecord[];
   bloodDonors: BloodDonorPledge[];
@@ -660,6 +992,10 @@ export async function fetchAllAdminCollections(): Promise<{
       notSnap,
       achSnap,
       teamSnap,
+      blogSnap,
+      faqSnap,
+      prodSnap,
+      ordSnap,
       tplSnap,
       certSnap,
       donorSnap,
@@ -677,6 +1013,10 @@ export async function fetchAllAdminCollections(): Promise<{
       getDocs(collection(db, 'notices')),
       getDocs(collection(db, 'achievements')),
       getDocs(collection(db, 'teamMembers')),
+      getDocs(collection(db, 'blogPosts')),
+      getDocs(collection(db, 'faqs')),
+      getDocs(collection(db, 'merchandiseProducts')),
+      getDocs(collection(db, 'merchandiseOrders')),
       getDocs(collection(db, 'certificateTemplates')),
       getDocs(collection(db, 'certificates')),
       getDocs(collection(db, 'bloodDonors')),
@@ -696,6 +1036,12 @@ export async function fetchAllAdminCollections(): Promise<{
       notices: notSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssNotice, 'id'>) })),
       achievements: achSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Achievement, 'id'>) })),
       team: teamSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TeamMember, 'id'>) })),
+      blogPosts: blogSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BlogPost, 'id'>) })),
+      faqs: faqSnap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) }))
+        .sort((a, b) => a.displayOrder - b.displayOrder),
+      merchandiseProducts: prodSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MerchandiseProduct, 'id'>) })),
+      merchandiseOrders: ordSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MerchandiseOrder, 'id'>) })),
       templates: tplSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CertificateTemplate, 'id'>) })),
       certificates: certSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CertificateRecord, 'id'>) })),
       bloodDonors: donorSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BloodDonorPledge, 'id'>) })),
