@@ -5,6 +5,7 @@ import {
   Bell,
   BookOpen,
   Calendar,
+  Clock,
   FileCheck2,
   HeartHandshake,
   HelpCircle,
@@ -15,14 +16,13 @@ import {
   Menu,
   Shield,
   ShoppingBag,
-  UserCheck,
-  UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useI18n } from '../i18n/I18nContext';
 import { useAuth } from '../firebase/AuthContext';
+import { useMyHoursModal } from '../context/MyHoursModalContext';
 import { InstitutionalBrandLockup } from './NssEmblem';
 import type { SiteSettings } from '../types/nss';
 
@@ -32,7 +32,8 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({ settings }) => {
   const { lang, setLang, t, pickText } = useI18n();
-  const { user, isStaff } = useAuth();
+  const { isStaff } = useAuth();
+  const { isOpen: myHoursOpen, openModal: openMyHoursModal } = useMyHoursModal();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
@@ -143,7 +144,6 @@ export const Navbar: React.FC<NavbarProps> = ({ settings }) => {
         { to: '/notices', label: t.nav.notices, icon: Bell },
         { to: '/resources', label: t.nav.usefulResources, icon: FileCheck2 },
         { to: '/certificate-verify', label: t.nav.verifyCertificate, icon: FileCheck2 },
-        { to: '/register', label: t.nav.joinNss, icon: UserPlus },
         { to: '/blood-donation', label: t.nav.bloodDonation, icon: HeartHandshake },
         { to: '/contact', label: t.nav.contact, icon: Mail },
       ],
@@ -182,7 +182,7 @@ export const Navbar: React.FC<NavbarProps> = ({ settings }) => {
           />
         </Link>
 
-        {/* Right Controls: Home + EN/HI Switcher + Merchandise + Volunteer Login + Three-Line Menu */}
+        {/* Right Controls: Home + EN/HI Switcher + Merchandise + My Hours + Three-Line Menu */}
         <div className="flex items-center justify-between md:justify-end gap-1 sm:gap-1.5 lg:gap-2.5 pt-2 border-t border-slate-100 md:pt-0 md:border-t-0 shrink-0 min-w-0">
           {/* Home directly beside Language Switcher (EN / HI) */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -259,23 +259,27 @@ export const Navbar: React.FC<NavbarProps> = ({ settings }) => {
               <span>{t.nav.merchandise}</span>
             </NavLink>
 
-            {/* Volunteer Login / Portal Action */}
-            <NavLink
-              to="/volunteer"
-              className={({ isActive }) =>
-                `group inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-md border transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] whitespace-nowrap shrink-0 min-h-[34px] sm:min-h-[36px] hover:-translate-y-0.5 active:translate-y-0 ${
-                  isActive
-                    ? 'border-[#D71920] text-[#D71920] bg-red-50/70 shadow-xs'
-                    : 'border-slate-300 text-[#14213D] bg-white hover:bg-[#14213D] hover:text-white hover:border-[#14213D] hover:shadow-md hover:shadow-[#14213D]/15'
-                }`
-              }
+            {/* My Hours Individual Lookup Popup Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                openMyHoursModal();
+              }}
+              aria-haspopup="dialog"
+              aria-expanded={myHoursOpen}
+              className={`group inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold rounded-md border transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] whitespace-nowrap shrink-0 min-h-[34px] sm:min-h-[36px] cursor-pointer hover:-translate-y-0.5 active:translate-y-0 ${
+                location.pathname === '/my-hours' || myHoursOpen
+                  ? 'border-[#D71920] text-[#D71920] bg-red-50/70 shadow-xs'
+                  : 'border-slate-300 text-[#14213D] bg-white hover:bg-[#14213D] hover:text-white hover:border-[#14213D] hover:shadow-md hover:shadow-[#14213D]/15'
+              }`}
             >
-              <UserCheck
+              <Clock
                 className="w-3.5 h-3.5 shrink-0 hidden lg:inline transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-110"
                 aria-hidden="true"
               />
-              <span>{user ? t.nav.volunteerPortal : t.nav.signIn}</span>
-            </NavLink>
+              <span>{t.nav.myHours}</span>
+            </button>
 
             {isStaff && (
               <Link

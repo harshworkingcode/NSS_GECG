@@ -15,7 +15,17 @@ import {
 } from './src/utils/security.ts';
 import { buildRobotsTxt, buildSitemapXml, normalizeBaseUrl } from './src/utils/seo.ts';
 import { calculateMerchandiseTotals } from './src/utils/store.ts';
-import type { MerchandiseProduct, StoreSettings } from './src/types/nss.ts';
+import {
+  DEFAULT_SERVICE_HOURS_RULES,
+  normalizeServiceHoursRules,
+  validateServiceHourEntry,
+} from './src/utils/hours.ts';
+import type {
+  MerchandiseProduct,
+  NssEvent,
+  ServiceHoursRulesConfig,
+  StoreSettings,
+} from './src/types/nss.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,15 +33,15 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const VALID_ACTIONS = new Set<RateLimitAction>([
-  'register',
   'blood_donor',
   'contact',
-  'track_application',
   'verify_certificate',
   'admin_login',
   'admin_password_reset',
   'merchandise_order',
   'track_order',
+  'hours_action',
+  'lookup_hours',
 ]);
 
 const limiter = new SlidingWindowRateLimiter();
@@ -168,6 +178,42 @@ async function fetchPublicActiveProducts(productIds: string[]): Promise<Map<stri
   return result;
 }
 
+async function fetchPublicServiceHoursRules(): Promise<ServiceHoursRulesConfig> {
+  if (!FIREBASE_PROJECT_ID) return DEFAULT_SERVICE_HOURS_RULES;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/siteContent/serviceHoursRules`;
+    const resp = await fetch(url);
+    if (!resp.ok) return DEFAULT_SERVICE_HOURS_RULES;
+    const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
+    const decoded = decodeFirestoreFields(docJson.fields);
+    const data = (decoded.data && typeof decoded.data === 'object'
+      ? decoded.data
+      : {}) as Partial<ServiceHoursRulesConfig>;
+    return normalizeServiceHoursRules(data);
+  } catch {
+    return DEFAULT_SERVICE_HOURS_RULES;
+  }
+}
+
+async function fetchPublicEventBounds(
+  eventId: string
+): Promise<Pick<NssEvent, 'allocatedHours' | 'maxHours'> | null> {
+  if (!FIREBASE_PROJECT_ID || !/^[a-zA-Z0-9_-]{1,128}$/.test(eventId)) return null;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/events/${encodeURIComponent(eventId)}`;
+    const resp = await fetch(url);
+    if (!resp.ok) return null;
+    const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
+    const fields = decodeFirestoreFields(docJson.fields);
+    return {
+      allocatedHours: fields.allocatedHours !== undefined ? Number(fields.allocatedHours) : undefined,
+      maxHours: fields.maxHours !== undefined ? Number(fields.maxHours) : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function getAdminAuth() {
   if (!FIREBASE_PROJECT_ID || FIREBASE_PROJECT_ID === 'remixed-project-id') {
     throw new Error('Firebase projectId is not configured.');
@@ -271,7 +317,7 @@ async function startServer() {
       return;
     }
 
-    const isFormSubmission = action === 'register' || action === 'blood_donor' || action === 'contact';
+    const isFormSubmission = action === 'blood_donor' || action === 'contact';
     if (isFormSubmission) {
       const spamCheck = evaluateSpamSubmission({
         honeypot: typeof body.honeypot === 'string' ? body.honeypot : '',
@@ -394,6 +440,85 @@ async function startServer() {
     } catch {
       res.status(401).json({ authorized: false, error: 'Invalid Firebase authentication token.' });
     }
+  });
+
+  // Authenticated Firebase ID token server-side validation for NSS service hours bounds & rules
+  app.post('/api/hours/validate-action', async (req, res) => {
+    const clientIp = resolveClientIp(req);
+    const policy = RATE_LIMIT_POLICIES.hours_action;
+    const rateDecision = limiter.checkAndRecord(`hours_action:${clientIp}`, policy.maxRequests, policy.windowMs);
+    if (!rateDecision.allowed) {
+      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+      res.status(429).json({
+        valid: false,
+        error: `Too many service hours requests. Wait ${rateDecision.retryAfterSeconds} seconds.`,
+      });
+      return;
+    }
+
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ valid: false, error: 'Authentication required to validate service hours.' });
+      return;
+    }
+
+    try {
+      const decoded = await getAdminAuth().verifyIdToken(token);
+      if (!decoded.email_verified) {
+        res.status(403).json({ valid: false, error: 'Verified institutional account required.' });
+        return;
+      }
+    } catch {
+      res.status(401).json({ valid: false, error: 'Invalid or expired Firebase authentication token.' });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      actionType?: 'record_attendance' | 'approve_hours' | 'reject_hours' | 'correct_hours';
+      eventId?: string;
+      status?: 'Present' | 'Absent' | 'Excused';
+      hoursCredited?: number;
+      reason?: string;
+    };
+
+    const status = body.status;
+    if (status !== 'Present' && status !== 'Absent' && status !== 'Excused') {
+      res.status(400).json({ valid: false, error: 'Attendance status must be Present, Absent, or Excused.' });
+      return;
+    }
+
+    const requiresReason = body.actionType === 'reject_hours' || body.actionType === 'correct_hours';
+    const [rules, eventBounds] = await Promise.all([
+      fetchPublicServiceHoursRules(),
+      typeof body.eventId === 'string' && body.eventId.trim()
+        ? fetchPublicEventBounds(body.eventId.trim())
+        : Promise.resolve(null),
+    ]);
+
+    const validation = validateServiceHourEntry({
+      status,
+      hoursCredited: Number(body.hoursCredited ?? 0),
+      rules,
+      event: eventBounds,
+      requiresReason,
+      reason: body.reason,
+    });
+
+    if (!validation.valid) {
+      res.status(400).json({
+        valid: false,
+        error: validation.error || 'Service hours entry failed institutional validation.',
+        effectiveMaxHours: validation.effectiveMaxHours,
+      });
+      return;
+    }
+
+    res.json({
+      valid: true,
+      normalizedHours: validation.normalizedHours,
+      effectiveMaxHours: validation.effectiveMaxHours,
+      requireApproval: rules.requireApproval,
+    });
   });
 
   // Official Merchandise Store Gateway & Server-Authoritative Pricing Validation

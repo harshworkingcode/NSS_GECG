@@ -14,13 +14,21 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './config';
+import { auth, db, handleFirestoreError, OperationType } from './config';
 import { QueryCache } from '../utils/performance';
+import {
+  buildAuditLogDraft,
+  buildPublicVolunteerHoursPayload,
+  computeVolunteerHoursDashboard,
+  DEFAULT_SERVICE_HOURS_RULES,
+  isRecordEligibleForHours,
+  normalizeServiceHoursRules,
+  resolveAttendanceVerificationStatus,
+  validateServiceHourEntry,
+} from '../utils/hours';
 import type {
   Achievement,
   AdminRoleRecord,
-  ApplicationStatus,
-  ApplicationTracker,
   AttendanceRecord,
   BlogPost,
   BloodDonorPledge,
@@ -34,6 +42,8 @@ import type {
   GalleryAlbum,
   GalleryItem,
   HeroSlidesDoc,
+  HourAuditLog,
+  MembershipStatus,
   MerchandiseOrder,
   MerchandiseOrderItem,
   MerchandiseOrderStatus,
@@ -45,24 +55,25 @@ import type {
   NssNotice,
   ObjectivesDoc,
   ProfessorMessagesDoc,
+  PublicVolunteerHoursLedger,
+  ServiceHoursRulesConfig,
   SiteContactInfo,
   SiteLegalContent,
   SiteSettings,
   SiteStatistics,
   StoreSettings,
   TeamMember,
-  VolunteerApplication,
-  VolunteerNotification,
+  UserRole,
   VolunteerProfile,
 } from '../types/nss';
 import {
   computeInitials,
   formatCertificateId,
   formatVolunteerId,
-  generateApplicationReference,
+  isValidVolunteerLookupId,
+  normalizeVolunteerIdInput,
   toPublicCertificateVerification,
   type BloodDonorInput,
-  type VolunteerApplicationInput,
 } from '../utils/validation';
 import {
   evaluateSpamSubmission,
@@ -93,7 +104,7 @@ async function verifySubmissionSecurity(
   action: RateLimitAction,
   options?: SubmissionSecurityOptions
 ): Promise<void> {
-  const isFormSubmission = action === 'register' || action === 'blood_donor' || action === 'contact';
+  const isFormSubmission = action === 'blood_donor' || action === 'contact';
   if (isFormSubmission) {
     const spamCheck = evaluateSpamSubmission({
       honeypot: options?.honeypot,
@@ -164,7 +175,7 @@ export const DEFAULT_CONTACT_INFO: SiteContactInfo = {
   address: 'Vill.: Chatra, P.S.: Poreyahat, Dist.: Godda, Jharkhand – 814153',
   addressHi: 'ग्राम: चतरा, थाना: पोड़ैयाहाट, जिला: गोड्डा, झारखंड – 814153',
   officialEmail: '',
-  contactPhone: '',
+  contactPhone: '9472702655',
   officeHours: '',
   officeHoursHi: '',
   latitude: 24.6518,
@@ -193,15 +204,15 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
 
 export const DEFAULT_LEGAL_CONTENT: SiteLegalContent = {
   privacyPolicy: [
-    'NSS Government Engineering College Godda respects student, volunteer, and blood donor privacy. Personal information collected during volunteer registration, event participation, voluntary blood donation pledges, and contact inquiries is used strictly for official NSS unit administration, community service coordination, and verifiable certification.',
+    'NSS Government Engineering College Godda respects student, volunteer, and blood donor privacy. Personal information collected during volunteer onboarding, event participation, voluntary blood donation pledges, and contact inquiries is used strictly for official NSS unit administration, community service coordination, and verifiable certification.',
     'Confidential records—including student registration numbers, college roll numbers, personal mobile numbers, residential addresses, private volunteer profiles, admin role registries, and blood donor contact details—are restricted to authenticated NSS Programme Officers and Unit Administrators and are never exposed publicly.',
-    'Public certificate verification and application status tracking expose only minimal non-personal verification fields (certificate ID, validity status, recipient name, event name, issue date, and issuing organisation; or application initials and review status).',
+    'Public certificate and merchandise order verification expose only minimal non-personal verification fields (certificate ID, validity status, recipient name, event name, issue date, and issuing organisation; or order initials and dispatch status).',
     'Bulk data exports containing volunteer contact details or blood donor pledges are restricted strictly to authorized Unit Admins and Super Admins. Campus mapping features integrate Google Maps Platform and are subject to the Google Privacy Policy and Google Maps End User Terms.',
   ].join('\n\n'),
   privacyPolicyHi: [
-    'एनएसएस राजकीय अभियंत्रण महाविद्यालय गोड्डा विद्यार्थियों, स्वयंसेवकों और रक्तदाताओं की गोपनीयता का पूर्ण सम्मान करता है। स्वयंसेवक पंजीकरण, कार्यक्रम सहभागिता, स्वैच्छिक रक्तदान संकल्प और संपर्क संदेशों के माध्यम से एकत्र की गई व्यक्तिगत जानकारी का उपयोग केवल आधिकारिक एनएसएस इकाई प्रशासन, सामुदायिक सेवा समन्वय और सत्यापन योग्य प्रमाणपत्र जारी करने के लिए किया जाता है।',
+    'एनएसएस राजकीय अभियंत्रण महाविद्यालय गोड्डा विद्यार्थियों, स्वयंसेवकों और रक्तदाताओं की गोपनीयता का पूर्ण सम्मान करता है। स्वयंसेवक सेवा, कार्यक्रम सहभागिता, स्वैच्छिक रक्तदान संकल्प और संपर्क संदेशों के माध्यम से एकत्र की गई व्यक्तिगत जानकारी का उपयोग केवल आधिकारिक एनएसएस इकाई प्रशासन, सामुदायिक सेवा समन्वय और सत्यापन योग्य प्रमाणपत्र जारी करने के लिए किया जाता है।',
     'गोपनीय अभिलेख—जिनमें विद्यार्थी पंजीकरण संख्या, रोल नंबर, व्यक्तिगत मोबाइल नंबर, आवासीय पता, निजी स्वयंसेवक प्रोफ़ाइल, प्रशासनिक विवरण और रक्तदाता संपर्क जानकारी शामिल हैं—केवल अधिकृत एनएसएस कार्यक्रम अधिकारियों और इकाई प्रशासकों के लिए सुरक्षित हैं और कभी भी सार्वजनिक रूप से प्रदर्शित नहीं किए जाते हैं।',
-    'सार्वजनिक प्रमाणपत्र सत्यापन एवं आवेदन स्थिति ट्रैकिंग केवल न्यूनतम गैर-संवेदनशील सत्यापन विवरण प्रदर्शित करती है।',
+    'सार्वजनिक प्रमाणपत्र और ऑर्डर सत्यापन केवल न्यूनतम गैर-संवेदनशील विवरण प्रदर्शित करता है।',
     'संवेदनशील डेटा का निर्यात केवल अधिकृत यूनिट एडमिन और सुपर एडमिन तक सीमित है। परिसर मानचित्र सुविधा Google Maps Platform का उपयोग करती है और Google गोपनीयता नीति के अधीन है।',
   ].join('\n\n'),
   termsConditions: [
@@ -338,6 +349,78 @@ export const DEFAULT_COLLABORATORS: CollaboratorsDoc = {
 export const DEFAULT_PROFESSOR_MESSAGES: ProfessorMessagesDoc = {
   items: [],
 };
+
+export async function fetchServiceHoursRules(): Promise<ServiceHoursRulesConfig> {
+  const raw = await getSiteContentDoc<ServiceHoursRulesConfig>(
+    'serviceHoursRules',
+    DEFAULT_SERVICE_HOURS_RULES
+  );
+  return normalizeServiceHoursRules(raw);
+}
+
+export async function saveServiceHoursRules(params: {
+  rules: ServiceHoursRulesConfig;
+  actorUid: string;
+  actorEmail: string;
+  actorRole: UserRole;
+}): Promise<ServiceHoursRulesConfig> {
+  if (params.actorRole !== 'super_admin') {
+    throw new Error('Only Super Admins can modify NSS Unit Service Hours rules.');
+  }
+  const normalized = normalizeServiceHoursRules({
+    ...params.rules,
+    updatedBy: params.actorEmail,
+  });
+  // Strip undefined fields before Firestore write
+  const serializableRules: ServiceHoursRulesConfig = {
+    maxHoursPerEvent: normalized.maxHoursPerEvent,
+    defaultEventHours: normalized.defaultEventHours,
+    eligibleStatuses: normalized.eligibleStatuses,
+    requireApproval: normalized.requireApproval,
+    allowPartialHours: normalized.allowPartialHours,
+    officialTargetHours: normalized.officialTargetHours,
+    officialTargetLabel: normalized.officialTargetLabel || '',
+    officialTargetLabelHi: normalized.officialTargetLabelHi || '',
+    milestones: normalized.milestones.map((m) => ({
+      id: m.id,
+      label: m.label,
+      ...(m.labelHi ? { labelHi: m.labelHi } : {}),
+      targetHours: m.targetHours,
+    })),
+    correctionPolicyNote: normalized.correctionPolicyNote || '',
+    updatedBy: params.actorEmail,
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'siteContent', 'serviceHoursRules'), {
+    sectionKey: 'serviceHoursRules',
+    data: serializableRules,
+    updatedBy: params.actorUid,
+    updatedAt: serverTimestamp(),
+  });
+  const auditId = makeId('audit');
+  batch.set(doc(db, 'hourAuditLogs', auditId), {
+    ...buildAuditLogDraft({
+      targetUid: 'UNIT_POLICY',
+      volunteerName: 'NSS GEC Godda Unit Policy',
+      action: 'RULES_UPDATED',
+      newHours: normalized.maxHoursPerEvent,
+      reason: `Rules updated (default ${normalized.defaultEventHours}h, max ${normalized.maxHoursPerEvent}h, approval ${normalized.requireApproval ? 'required' : 'auto'})`,
+      performedByUid: params.actorUid,
+      performedByEmail: params.actorEmail,
+      performedByRole: params.actorRole,
+    }),
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    invalidatePublicCache('siteContent:serviceHoursRules');
+    return normalized;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'siteContent/serviceHoursRules');
+  }
+}
 
 export async function getSiteContentDoc<T>(docKey: string, fallback: T): Promise<T> {
   try {
@@ -819,79 +902,6 @@ export async function updateMerchandiseOrderStatus(params: {
   }
 }
 
-// ---------- VOLUNTEER REGISTRATION & TRACKING ----------
-
-export async function submitVolunteerApplication(
-  input: VolunteerApplicationInput,
-  applicantUid?: string,
-  security?: SubmissionSecurityOptions
-): Promise<string> {
-  await verifySubmissionSecurity('register', security);
-
-  const year = new Date().getFullYear();
-  const referenceNumber = generateApplicationReference(year);
-  const appId = makeId('app');
-  const todayStr = new Date().toISOString().slice(0, 10);
-
-  const batch = writeBatch(db);
-  const appRef = doc(db, 'volunteerApplications', appId);
-  const trackerRef = doc(db, 'applicationTrackers', referenceNumber);
-
-  batch.set(appRef, {
-    referenceNumber,
-    applicantUid: applicantUid ?? '',
-    fullName: input.fullName.trim(),
-    studentRegNo: input.studentRegNo.trim(),
-    rollNo: input.rollNo.trim(),
-    department: input.department.trim(),
-    semester: input.semester.trim(),
-    academicBatch: input.academicBatch.trim(),
-    mobile: input.mobile.trim(),
-    email: input.email.trim().toLowerCase(),
-    address: input.address.trim(),
-    areasOfInterest: input.areasOfInterest,
-    previousExperience: (input.previousExperience ?? '').trim(),
-    motivation: input.motivation.trim(),
-    profilePictureUrl: (input.profilePictureUrl ?? '').trim(),
-    consentAccepted: true,
-    status: 'Pending',
-    reviewNotes: '',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
-  batch.set(trackerRef, {
-    referenceNumber,
-    applicantInitials: computeInitials(input.fullName),
-    department: input.department.trim(),
-    status: 'Pending',
-    reviewNote: 'Application received and queued for unit verification.',
-    submittedDate: todayStr,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
-
-  try {
-    await batch.commit();
-    return referenceNumber;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `volunteerApplications/${appId}`);
-  }
-}
-
-export async function trackApplicationByRef(refNo: string): Promise<ApplicationTracker | null> {
-  const cleaned = refNo.trim().toUpperCase();
-  if (!cleaned || !/^[a-zA-Z0-9_-]+$/.test(cleaned)) return null;
-  await verifySubmissionSecurity('track_application');
-  try {
-    const snap = await getDoc(doc(db, 'applicationTrackers', cleaned));
-    if (!snap.exists()) return null;
-    return snap.data() as ApplicationTracker;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `applicationTrackers/${cleaned}`);
-  }
-}
-
 // ---------- BLOOD DONATION & CONTACT ----------
 
 export async function submitBloodDonorPledge(
@@ -958,137 +968,30 @@ export async function verifyCertificateById(certId: string): Promise<Certificate
   }
 }
 
-// ---------- VOLUNTEER PORTAL OPERATIONS ----------
-
-export async function fetchVolunteerPortalData(uid: string): Promise<{
-  registrations: EventRegistration[];
-  attendance: AttendanceRecord[];
-  certificates: CertificateRecord[];
-  notifications: VolunteerNotification[];
-}> {
+export async function fetchPublicVolunteerHoursById(
+  volunteerId: string
+): Promise<PublicVolunteerHoursLedger | null> {
+  const cleaned = normalizeVolunteerIdInput(volunteerId);
+  if (!cleaned || !isValidVolunteerLookupId(cleaned)) return null;
+  await verifySubmissionSecurity('lookup_hours');
   try {
-    const [regSnap, attSnap, certSnap, personalNotifSnap, allNotifSnap] = await Promise.all([
-      getDocs(query(collection(db, 'eventRegistrations'), where('uid', '==', uid))),
-      getDocs(query(collection(db, 'attendance'), where('uid', '==', uid))),
-      getDocs(query(collection(db, 'certificates'), where('uid', '==', uid))),
-      getDocs(query(collection(db, 'notifications'), where('recipientUid', '==', uid))),
-      getDocs(query(collection(db, 'notifications'), where('recipientUid', '==', 'ALL'))),
-    ]);
-
-    const notifications = [...personalNotifSnap.docs, ...allNotifSnap.docs]
-      .map((d) => ({ id: d.id, ...(d.data() as Omit<VolunteerNotification, 'id'>) }))
-      .filter((v, idx, arr) => arr.findIndex((x) => x.id === v.id) === idx);
-
-    return {
-      registrations: regSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventRegistration, 'id'>) })),
-      attendance: attSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceRecord, 'id'>) })),
-      certificates: certSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CertificateRecord, 'id'>) })),
-      notifications,
-    };
+    const snap = await getDoc(doc(db, 'publicVolunteerHours', cleaned));
+    if (!snap.exists()) return null;
+    return snap.data() as PublicVolunteerHoursLedger;
   } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, `volunteer_portal/${uid}`);
-  }
-}
-
-export async function registerForEvent(params: {
-  event: NssEvent;
-  uid: string;
-  email: string;
-  displayName: string;
-  volunteerProfile: VolunteerProfile | null;
-}): Promise<void> {
-  if (params.event.registrationStatus !== 'Open' || params.event.category === 'Completed') {
-    throw new Error('Registration is closed for this event.');
-  }
-  const regId = `${params.event.id}_${params.uid}`;
-  const ref = doc(db, 'eventRegistrations', regId);
-  try {
-    const existing = await getDoc(ref);
-    if (existing.exists()) {
-      if (existing.data().status === 'Registered') {
-        throw new Error('You are already registered for this event.');
-      }
-      await updateDoc(ref, {
-        status: 'Registered',
-        updatedAt: serverTimestamp(),
-      });
-      return;
-    }
-    await setDoc(ref, {
-      eventId: params.event.id,
-      eventTitle: params.event.title,
-      uid: params.uid,
-      volunteerId: params.volunteerProfile?.volunteerId ?? '',
-      volunteerName: params.volunteerProfile?.fullName ?? params.displayName,
-      department: params.volunteerProfile?.department ?? '',
-      email: params.email,
-      status: 'Registered',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    if (
-      err instanceof Error &&
-      (err.message.includes('already registered') || err.message.includes('Registration is closed'))
-    ) {
-      throw err;
-    }
-    handleFirestoreError(err, OperationType.CREATE, `eventRegistrations/${regId}`);
-  }
-}
-
-export async function cancelEventRegistration(eventId: string, uid: string): Promise<void> {
-  const regId = `${eventId}_${uid}`;
-  try {
-    await updateDoc(doc(db, 'eventRegistrations', regId), {
-      status: 'Cancelled',
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `eventRegistrations/${regId}`);
-  }
-}
-
-export async function updateOwnVolunteerProfile(
-  volunteerDocId: string,
-  updates: {
-    mobile: string;
-    address: string;
-    semester: string;
-    photoUrl: string;
-    areasOfInterest: string[];
-  }
-): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'volunteers', volunteerDocId), {
-      mobile: updates.mobile.trim(),
-      address: updates.address.trim(),
-      semester: updates.semester.trim(),
-      photoUrl: updates.photoUrl.trim(),
-      areasOfInterest: updates.areasOfInterest,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `volunteers/${volunteerDocId}`);
-  }
-}
-
-export async function markNotificationRead(notifId: string): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'notifications', notifId), { read: true });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `notifications/${notifId}`);
+    handleFirestoreError(err, OperationType.GET, `publicVolunteerHours/${cleaned}`);
   }
 }
 
 // ---------- ADMIN / PROGRAMME OFFICER OPERATIONS ----------
 
 export async function fetchAllAdminCollections(): Promise<{
-  applications: VolunteerApplication[];
   volunteers: VolunteerProfile[];
   events: NssEvent[];
   registrations: EventRegistration[];
   attendance: AttendanceRecord[];
+  hourAuditLogs: HourAuditLog[];
+  serviceHoursRules: ServiceHoursRulesConfig;
   activities: NssActivity[];
   albums: GalleryAlbum[];
   galleryItems: GalleryItem[];
@@ -1107,11 +1010,12 @@ export async function fetchAllAdminCollections(): Promise<{
 }> {
   try {
     const [
-      appSnap,
       volSnap,
       evtSnap,
       regSnap,
       attSnap,
+      auditSnap,
+      serviceHoursRules,
       actSnap,
       albSnap,
       itemSnap,
@@ -1128,11 +1032,12 @@ export async function fetchAllAdminCollections(): Promise<{
       msgSnap,
       adminSnap,
     ] = await Promise.all([
-      getDocs(collection(db, 'volunteerApplications')),
       getDocs(collection(db, 'volunteers')),
       getDocs(collection(db, 'events')),
       getDocs(collection(db, 'eventRegistrations')),
       getDocs(collection(db, 'attendance')),
+      getDocs(query(collection(db, 'hourAuditLogs'), orderBy('createdAt', 'desc'), limit(300))).catch(() => null),
+      fetchServiceHoursRules(),
       getDocs(collection(db, 'activities')),
       getDocs(collection(db, 'galleryAlbums')),
       getDocs(collection(db, 'galleryItems')),
@@ -1151,11 +1056,14 @@ export async function fetchAllAdminCollections(): Promise<{
     ]);
 
     return {
-      applications: appSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VolunteerApplication, 'id'>) })),
       volunteers: volSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VolunteerProfile, 'id'>) })),
       events: evtSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssEvent, 'id'>) })),
       registrations: regSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventRegistration, 'id'>) })),
       attendance: attSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceRecord, 'id'>) })),
+      hourAuditLogs: auditSnap
+        ? auditSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<HourAuditLog, 'id'>) }))
+        : [],
+      serviceHoursRules,
       activities: actSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssActivity, 'id'>) })),
       albums: albSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryAlbum, 'id'>) })),
       galleryItems: itemSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryItem, 'id'>) })),
@@ -1179,19 +1087,75 @@ export async function fetchAllAdminCollections(): Promise<{
   }
 }
 
-export async function approveVolunteerApplication(
-  application: VolunteerApplication,
-  reviewNote: string,
-  linkedUid?: string
-): Promise<string> {
+export async function updateVolunteerRecord(
+  volDocId: string,
+  updates: Partial<VolunteerProfile>,
+  publicSyncContext?: {
+    volunteer: VolunteerProfile;
+    attendance: AttendanceRecord[];
+    rules?: ServiceHoursRulesConfig;
+  }
+): Promise<void> {
+  try {
+    if (publicSyncContext && isValidVolunteerLookupId(publicSyncContext.volunteer.volunteerId)) {
+      const mergedVolunteer: VolunteerProfile = {
+        ...publicSyncContext.volunteer,
+        ...updates,
+      };
+      const publicPayload = buildPublicVolunteerHoursPayload({
+        volunteer: mergedVolunteer,
+        attendance: publicSyncContext.attendance,
+        rules: publicSyncContext.rules,
+      });
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'volunteers', volDocId), {
+        ...updates,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'publicVolunteerHours', publicPayload.volunteerId), {
+        ...publicPayload,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      return;
+    }
+
+    await updateDoc(doc(db, 'volunteers', volDocId), {
+      ...updates,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `volunteers/${volDocId}`);
+  }
+}
+
+export async function createVolunteerWithCounter(params: {
+  fullName: string;
+  studentRegNo: string;
+  rollNo: string;
+  department: string;
+  batch: string;
+  semester: string;
+  email: string;
+  mobile: string;
+  address?: string;
+  photoUrl?: string;
+  membershipStatus?: MembershipStatus;
+  initialAdjustmentHours?: number;
+}): Promise<VolunteerProfile> {
   const year = new Date().getFullYear();
-  const counterKey = `volunteer_${year}`;
+  const counterKey = `vol_${year}`;
   const counterRef = doc(db, 'counters', counterKey);
   const volDocId = makeId('vol');
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const joinedDate = new Date().toISOString().slice(0, 10);
+  const safeAdjustment = Math.min(
+    1000,
+    Math.max(0, Math.round(Number(params.initialAdjustmentHours || 0) * 100) / 100)
+  );
+  const status: MembershipStatus = params.membershipStatus || 'Active';
 
   try {
-    const generatedId = await runTransaction(db, async (tx) => {
+    return await runTransaction(db, async (tx) => {
       const counterSnap = await tx.get(counterRef);
       const currentVal = counterSnap.exists() ? Number(counterSnap.data().currentValue || 0) : 0;
       const nextSeq = currentVal + 1;
@@ -1203,95 +1167,86 @@ export async function approveVolunteerApplication(
         updatedAt: serverTimestamp(),
       });
 
-      const resolvedUid = (linkedUid || application.applicantUid || '').trim();
+      const volunteerBase: Omit<VolunteerProfile, 'id' | 'createdAt' | 'updatedAt'> = {
+        volunteerId,
+        fullName: params.fullName.trim(),
+        studentRegNo: params.studentRegNo.trim(),
+        rollNo: params.rollNo.trim(),
+        department: params.department.trim(),
+        batch: params.batch.trim(),
+        semester: params.semester.trim(),
+        ...(params.photoUrl?.trim() ? { photoUrl: params.photoUrl.trim() } : {}),
+        email: params.email.trim().toLowerCase(),
+        mobile: params.mobile.trim(),
+        ...(params.address?.trim() ? { address: params.address.trim() } : {}),
+        membershipStatus: status,
+        joinedDate,
+        attendanceHours: 0,
+        adjustmentHours: safeAdjustment,
+        eventsAttendedCount: 0,
+        verifiedHourRecords: [],
+      };
 
       tx.set(doc(db, 'volunteers', volDocId), {
-        uid: resolvedUid,
-        volunteerId,
-        fullName: application.fullName,
-        studentRegNo: application.studentRegNo,
-        rollNo: application.rollNo,
-        department: application.department,
-        batch: application.academicBatch,
-        semester: application.semester,
-        photoUrl: application.profilePictureUrl || '',
-        email: application.email,
-        mobile: application.mobile,
-        address: application.address,
-        areasOfInterest: application.areasOfInterest,
-        membershipStatus: 'Active',
-        joinedDate: todayStr,
+        ...volunteerBase,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
-      tx.update(doc(db, 'volunteerApplications', application.id), {
-        status: 'Approved',
-        reviewNotes: reviewNote || `Approved with Volunteer ID ${volunteerId}`,
+      const createdProfile: VolunteerProfile = {
+        id: volDocId,
+        ...volunteerBase,
+      };
+      const publicPayload = buildPublicVolunteerHoursPayload({
+        volunteer: createdProfile,
+        attendance: [],
+        adjustmentHoursOverride: safeAdjustment,
+      });
+
+      tx.set(doc(db, 'publicVolunteerHours', volunteerId), {
+        ...publicPayload,
         updatedAt: serverTimestamp(),
       });
 
-      tx.update(doc(db, 'applicationTrackers', application.referenceNumber), {
-        status: 'Approved',
-        reviewNote: reviewNote || `Approved. Volunteer ID assigned: ${volunteerId}`,
-        updatedAt: serverTimestamp(),
-      });
+      return createdProfile;
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, 'volunteers');
+  }
+}
 
-      if (resolvedUid) {
-        tx.set(doc(db, 'notifications', makeId('notif')), {
-          recipientUid: resolvedUid,
-          title: 'NSS Volunteer Application Approved',
-          titleHi: 'एनएसएस स्वयंसेवक आवेदन स्वीकृत',
-          message: `Congratulations! Your NSS GEC Godda Volunteer ID is ${volunteerId}.`,
-          messageHi: `बधाई हो! आपकी एनएसएस जीईसी गोड्डा स्वयंसेवक आईडी ${volunteerId} है।`,
-          read: false,
-          createdAt: serverTimestamp(),
+export async function syncAllPublicVolunteerHours(
+  volunteers: VolunteerProfile[],
+  attendance: AttendanceRecord[],
+  rules?: ServiceHoursRulesConfig
+): Promise<number> {
+  const validVolunteers = volunteers.filter((v) => isValidVolunteerLookupId(v.volunteerId));
+  if (validVolunteers.length === 0) return 0;
+
+  const CHUNK_SIZE = 350;
+  let synced = 0;
+
+  try {
+    for (let i = 0; i < validVolunteers.length; i += CHUNK_SIZE) {
+      const chunk = validVolunteers.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const vol of chunk) {
+        const publicPayload = buildPublicVolunteerHoursPayload({
+          volunteer: vol,
+          attendance,
+          rules,
         });
+        batch.set(doc(db, 'publicVolunteerHours', publicPayload.volunteerId), {
+          ...publicPayload,
+          updatedAt: serverTimestamp(),
+        });
+        synced += 1;
       }
-
-      return volunteerId;
-    });
-
-    return generatedId;
+      await batch.commit();
+    }
+    return synced;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `approve_application/${application.id}`);
-  }
-}
-
-export async function updateApplicationReviewStatus(
-  application: VolunteerApplication,
-  status: ApplicationStatus,
-  reviewNote: string
-): Promise<void> {
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'volunteerApplications', application.id), {
-    status,
-    reviewNotes: reviewNote,
-    updatedAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'applicationTrackers', application.referenceNumber), {
-    status,
-    reviewNote,
-    updatedAt: serverTimestamp(),
-  });
-  try {
-    await batch.commit();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `volunteerApplications/${application.id}`);
-  }
-}
-
-export async function updateVolunteerRecord(
-  volDocId: string,
-  updates: Partial<VolunteerProfile>
-): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'volunteers', volDocId), {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `volunteers/${volDocId}`);
+    handleFirestoreError(err, OperationType.WRITE, 'publicVolunteerHours');
   }
 }
 
@@ -1333,9 +1288,111 @@ export async function deleteCollectionDoc(collectionName: string, docId: string)
   }
 }
 
+async function validateActionWithBackend(params: {
+  actionType: 'record_attendance' | 'approve_hours' | 'reject_hours' | 'correct_hours';
+  eventId?: string;
+  status: 'Present' | 'Absent' | 'Excused';
+  hoursCredited: number;
+  reason?: string;
+  rules: ServiceHoursRulesConfig;
+  event?: NssEvent | null;
+}): Promise<{ normalizedHours: number; requireApproval: boolean }> {
+  const localValidation = validateServiceHourEntry({
+    status: params.status,
+    hoursCredited: params.hoursCredited,
+    rules: params.rules,
+    event: params.event,
+    requiresReason: params.actionType === 'reject_hours' || params.actionType === 'correct_hours',
+    reason: params.reason,
+  });
+  if (!localValidation.valid) {
+    throw new Error(localValidation.error || 'Invalid service hours entry.');
+  }
+
+  const token = await auth.currentUser?.getIdToken().catch(() => null);
+  if (!token) {
+    return {
+      normalizedHours: localValidation.normalizedHours,
+      requireApproval: params.rules.requireApproval,
+    };
+  }
+
+  try {
+    const resp = await fetch('/api/hours/validate-action', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        actionType: params.actionType,
+        eventId: params.eventId,
+        status: params.status,
+        hoursCredited: params.hoursCredited,
+        reason: params.reason,
+      }),
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as { normalizedHours?: number; requireApproval?: boolean };
+      return {
+        normalizedHours: Number(data.normalizedHours ?? localValidation.normalizedHours),
+        requireApproval: Boolean(data.requireApproval ?? params.rules.requireApproval),
+      };
+    }
+    if (resp.status === 400 || resp.status === 401 || resp.status === 403 || resp.status === 429) {
+      const errBody = (await resp.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || 'Server rejected service hours entry.');
+    }
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('rejected') ||
+        err.message.includes('limit') ||
+        err.message.includes('reason') ||
+        err.message.includes('Too many'))
+    ) {
+      throw err;
+    }
+  }
+
+  return {
+    normalizedHours: localValidation.normalizedHours,
+    requireApproval: params.rules.requireApproval,
+  };
+}
+
+function buildCompactVolunteerRollup(
+  volunteer: VolunteerProfile,
+  attendance: AttendanceRecord[],
+  rules: ServiceHoursRulesConfig,
+  adjustmentHours?: number
+) {
+  const dash = computeVolunteerHoursDashboard({
+    volunteer,
+    attendance,
+    rules,
+    adjustmentHours,
+  });
+  return {
+    attendanceHours: dash.attendanceHours,
+    adjustmentHours: dash.adjustmentHours,
+    eventsAttendedCount: dash.eventsAttended,
+    verifiedHourRecords: dash.allNormalizedRecords
+      .filter((r) => r.resolvedVerificationStatus === 'Approved' && r.eligibleForCredit)
+      .slice(0, 40)
+      .map((r) => ({
+        eventTitle: String(r.eventTitle || 'NSS Activity').slice(0, 180),
+        eventDate: String(r.eventDate || '').slice(0, 30),
+        status: r.status,
+        hoursCredited: r.effectiveApprovedHours,
+      })),
+  };
+}
+
 export async function saveAttendanceRecord(params: {
   eventId: string;
   eventTitle: string;
+  eventCategory?: string;
   eventDate: string;
   uid: string;
   volunteerId?: string;
@@ -1343,35 +1400,439 @@ export async function saveAttendanceRecord(params: {
   status: 'Present' | 'Absent' | 'Excused';
   hoursCredited: number;
   markedBy: string;
-}): Promise<void> {
+  actorUid?: string;
+  actorEmail?: string;
+  actorRole?: UserRole;
+  correctionReason?: string;
+  volunteer?: VolunteerProfile;
+  event?: NssEvent | null;
+  rules?: ServiceHoursRulesConfig;
+  allAttendance?: AttendanceRecord[];
+}): Promise<AttendanceRecord> {
+  const rules = params.rules ? normalizeServiceHoursRules(params.rules) : await fetchServiceHoursRules();
   const attId = `${params.eventId}_${params.uid}`;
   const ref = doc(db, 'attendance', attId);
+
   try {
-    const existing = await getDoc(ref);
-    if (existing.exists()) {
-      await updateDoc(ref, {
+    const existingSnap = await getDoc(ref);
+    const existingData = existingSnap.exists() ? (existingSnap.data() as Omit<AttendanceRecord, 'id'>) : null;
+    const existingResolvedStatus = existingData ? resolveAttendanceVerificationStatus(existingData) : null;
+
+    const isModifyingApproved =
+      Boolean(existingData) &&
+      existingResolvedStatus === 'Approved' &&
+      (existingData?.status !== params.status || Number(existingData?.hoursCredited || 0) !== Number(params.hoursCredited));
+
+    const actionType = isModifyingApproved ? 'correct_hours' : 'record_attendance';
+    const { normalizedHours, requireApproval } = await validateActionWithBackend({
+      actionType,
+      eventId: params.eventId,
+      status: params.status,
+      hoursCredited: params.hoursCredited,
+      reason: params.correctionReason,
+      rules,
+      event: params.event,
+    });
+
+    const eligible = isRecordEligibleForHours({ status: params.status }, rules);
+    const verificationStatus = isModifyingApproved
+      ? 'Approved'
+      : eligible && requireApproval
+        ? 'Pending'
+        : 'Approved';
+
+    const resolvedActorUid = params.actorUid || auth.currentUser?.uid || params.markedBy;
+    const resolvedActorEmail = params.actorEmail || auth.currentUser?.email || params.markedBy;
+    const resolvedActorRole: UserRole = params.actorRole || 'programme_officer';
+    const resolvedCategory =
+      params.eventCategory || params.event?.activityCategory || existingData?.eventCategory || 'General NSS Service';
+
+    const nowIso = new Date().toISOString();
+    const batch = writeBatch(db);
+
+    if (existingData) {
+      batch.update(ref, {
+        eventCategory: resolvedCategory,
         status: params.status,
-        hoursCredited: Number(params.hoursCredited),
+        hoursCredited: normalizedHours,
+        verificationStatus,
+        ...(verificationStatus === 'Approved'
+          ? {
+              verifiedBy: resolvedActorUid,
+              verifiedByName: resolvedActorEmail,
+              verifiedAt: nowIso,
+            }
+          : {}),
+        ...(isModifyingApproved && params.correctionReason
+          ? {
+              isCorrected: true,
+              lastCorrectionReason: params.correctionReason.trim(),
+              verificationNote: params.correctionReason.trim(),
+            }
+          : {}),
         markedBy: params.markedBy,
         updatedAt: serverTimestamp(),
       });
     } else {
-      await setDoc(ref, {
+      batch.set(ref, {
         eventId: params.eventId,
         eventTitle: params.eventTitle,
+        eventCategory: resolvedCategory,
         eventDate: params.eventDate,
         uid: params.uid,
         volunteerId: params.volunteerId || '',
         volunteerName: params.volunteerName,
         status: params.status,
-        hoursCredited: Number(params.hoursCredited),
+        hoursCredited: normalizedHours,
+        verificationStatus,
+        ...(verificationStatus === 'Approved'
+          ? {
+              verifiedBy: resolvedActorUid,
+              verifiedByName: resolvedActorEmail,
+              verifiedAt: nowIso,
+            }
+          : {}),
         markedBy: params.markedBy,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
+
+    const updatedRecord: AttendanceRecord = {
+      id: attId,
+      eventId: params.eventId,
+      eventTitle: params.eventTitle,
+      eventCategory: resolvedCategory,
+      eventDate: params.eventDate,
+      uid: params.uid,
+      volunteerId: params.volunteerId || '',
+      volunteerName: params.volunteerName,
+      status: params.status,
+      hoursCredited: normalizedHours,
+      verificationStatus,
+      verifiedBy: verificationStatus === 'Approved' ? resolvedActorUid : existingData?.verifiedBy,
+      verifiedByName: verificationStatus === 'Approved' ? resolvedActorEmail : existingData?.verifiedByName,
+      verifiedAt: verificationStatus === 'Approved' ? nowIso : existingData?.verifiedAt,
+      isCorrected: isModifyingApproved ? true : existingData?.isCorrected,
+      lastCorrectionReason: isModifyingApproved ? params.correctionReason?.trim() : existingData?.lastCorrectionReason,
+      markedBy: params.markedBy,
+    };
+
+    const auditAction = isModifyingApproved
+      ? 'HOURS_CORRECTED'
+      : verificationStatus === 'Approved' && existingResolvedStatus !== 'Approved' && eligible
+        ? 'HOURS_APPROVED'
+        : 'ATTENDANCE_RECORDED';
+
+    const didStateChange =
+      !existingData ||
+      existingData.status !== params.status ||
+      Number(existingData.hoursCredited || 0) !== normalizedHours ||
+      existingResolvedStatus !== verificationStatus;
+
+    if (didStateChange) {
+      batch.set(doc(db, 'hourAuditLogs', makeId('audit')), {
+        ...buildAuditLogDraft({
+          targetUid: params.uid,
+          volunteerDocId: params.volunteer?.id,
+          volunteerId: params.volunteerId || params.volunteer?.volunteerId,
+          volunteerName: params.volunteerName,
+          eventId: params.eventId,
+          eventTitle: params.eventTitle,
+          action: auditAction,
+          previousStatus: existingData ? `${existingData.status}/${existingResolvedStatus}` : undefined,
+          newStatus: `${params.status}/${verificationStatus}`,
+          previousHours: existingData ? Number(existingData.hoursCredited || 0) : 0,
+          newHours: normalizedHours,
+          reason:
+            params.correctionReason?.trim() ||
+            (verificationStatus === 'Pending'
+              ? 'Attendance recorded; awaiting officer verification'
+              : 'Attendance recorded under unit rules'),
+          performedByUid: resolvedActorUid,
+          performedByEmail: resolvedActorEmail,
+          performedByRole: resolvedActorRole,
+        }),
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    if (params.volunteer) {
+      const merged = [
+        ...(params.allAttendance || []).filter((a) => a.id !== attId && !(a.eventId === params.eventId && a.uid === params.uid)),
+        updatedRecord,
+      ];
+      const rollup = buildCompactVolunteerRollup(params.volunteer, merged, rules);
+      batch.update(doc(db, 'volunteers', params.volunteer.id), {
+        ...rollup,
+        updatedAt: serverTimestamp(),
+      });
+      if (isValidVolunteerLookupId(params.volunteer.volunteerId)) {
+        const publicPayload = buildPublicVolunteerHoursPayload({
+          volunteer: { ...params.volunteer, ...rollup },
+          attendance: merged,
+          rules,
+        });
+        batch.set(doc(db, 'publicVolunteerHours', publicPayload.volunteerId), {
+          ...publicPayload,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+
+    await batch.commit();
+    return updatedRecord;
   } catch (err) {
+    if (err instanceof Error && (err.message.includes('limit') || err.message.includes('reason') || err.message.includes('Number'))) {
+      throw err;
+    }
     handleFirestoreError(err, OperationType.WRITE, `attendance/${attId}`);
+  }
+}
+
+export async function verifyAttendanceHoursRecord(params: {
+  record: AttendanceRecord;
+  decision: 'Approve' | 'Reject' | 'Correct';
+  hoursCredited?: number;
+  status?: 'Present' | 'Absent' | 'Excused';
+  reason?: string;
+  event?: NssEvent | null;
+  volunteer?: VolunteerProfile | null;
+  allAttendance: AttendanceRecord[];
+  rules?: ServiceHoursRulesConfig;
+  actorUid: string;
+  actorEmail: string;
+  actorRole: UserRole;
+}): Promise<AttendanceRecord> {
+  const rules = params.rules ? normalizeServiceHoursRules(params.rules) : await fetchServiceHoursRules();
+  const targetStatus = params.status || params.record.status;
+  const targetHours =
+    params.decision === 'Reject'
+      ? 0
+      : params.hoursCredited !== undefined
+        ? Number(params.hoursCredited)
+        : Number(params.record.hoursCredited || 0);
+
+  const actionType =
+    params.decision === 'Approve'
+      ? 'approve_hours'
+      : params.decision === 'Reject'
+        ? 'reject_hours'
+        : 'correct_hours';
+
+  const { normalizedHours } = await validateActionWithBackend({
+    actionType,
+    eventId: params.record.eventId,
+    status: targetStatus,
+    hoursCredited: targetHours,
+    reason: params.reason,
+    rules,
+    event: params.event,
+  });
+
+  const newVerificationStatus = params.decision === 'Reject' ? 'Rejected' : 'Approved';
+  const prevResolved = resolveAttendanceVerificationStatus(params.record);
+  const nowIso = new Date().toISOString();
+  const cleanReason = String(params.reason || '').trim();
+  const isCorrection = params.decision === 'Correct' || (prevResolved === 'Approved' && params.decision === 'Approve');
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'attendance', params.record.id), {
+    status: targetStatus,
+    hoursCredited: normalizedHours,
+    verificationStatus: newVerificationStatus,
+    verifiedBy: params.actorUid,
+    verifiedByName: params.actorEmail,
+    verifiedAt: nowIso,
+    verificationNote:
+      cleanReason ||
+      (newVerificationStatus === 'Approved' ? 'Verified and approved by NSS officer' : 'Rejected by NSS officer'),
+    ...(isCorrection
+      ? {
+          isCorrected: true,
+          ...(cleanReason ? { lastCorrectionReason: cleanReason } : {}),
+        }
+      : {}),
+    updatedAt: serverTimestamp(),
+  });
+
+  const updatedRecord: AttendanceRecord = {
+    ...params.record,
+    status: targetStatus,
+    hoursCredited: normalizedHours,
+    verificationStatus: newVerificationStatus,
+    verifiedBy: params.actorUid,
+    verifiedByName: params.actorEmail,
+    verifiedAt: nowIso,
+    verificationNote: cleanReason || params.record.verificationNote,
+    isCorrected: isCorrection || params.record.isCorrected,
+    lastCorrectionReason: isCorrection && cleanReason ? cleanReason : params.record.lastCorrectionReason,
+  };
+
+  const auditAction =
+    params.decision === 'Reject'
+      ? 'HOURS_REJECTED'
+      : params.decision === 'Correct'
+        ? 'HOURS_CORRECTED'
+        : 'HOURS_APPROVED';
+
+  batch.set(doc(db, 'hourAuditLogs', makeId('audit')), {
+    ...buildAuditLogDraft({
+      targetUid: params.record.uid,
+      volunteerDocId: params.volunteer?.id,
+      volunteerId: params.record.volunteerId || params.volunteer?.volunteerId,
+      volunteerName: params.record.volunteerName,
+      eventId: params.record.eventId,
+      eventTitle: params.record.eventTitle,
+      action: auditAction,
+      previousStatus: `${params.record.status}/${prevResolved}`,
+      newStatus: `${targetStatus}/${newVerificationStatus}`,
+      previousHours: Number(params.record.hoursCredited || 0),
+      newHours: normalizedHours,
+      reason:
+        cleanReason ||
+        (params.decision === 'Approve'
+          ? 'Approved after attendance review'
+          : 'Updated by NSS officer'),
+      performedByUid: params.actorUid,
+      performedByEmail: params.actorEmail,
+      performedByRole: params.actorRole,
+    }),
+    createdAt: serverTimestamp(),
+  });
+
+  if (params.volunteer) {
+    const merged = [
+      ...params.allAttendance.filter((a) => a.id !== params.record.id),
+      updatedRecord,
+    ];
+    const rollup = buildCompactVolunteerRollup(params.volunteer, merged, rules);
+    batch.update(doc(db, 'volunteers', params.volunteer.id), {
+      ...rollup,
+      updatedAt: serverTimestamp(),
+    });
+    if (isValidVolunteerLookupId(params.volunteer.volunteerId)) {
+      const publicPayload = buildPublicVolunteerHoursPayload({
+        volunteer: { ...params.volunteer, ...rollup },
+        attendance: merged,
+        rules,
+      });
+      batch.set(doc(db, 'publicVolunteerHours', publicPayload.volunteerId), {
+        ...publicPayload,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  try {
+    await batch.commit();
+    return updatedRecord;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `attendance/${params.record.id}`);
+  }
+}
+
+export async function bulkApproveAttendanceRecords(params: {
+  records: AttendanceRecord[];
+  allAttendance: AttendanceRecord[];
+  volunteersByUid: Map<string, VolunteerProfile>;
+  rules?: ServiceHoursRulesConfig;
+  actorUid: string;
+  actorEmail: string;
+  actorRole: UserRole;
+}): Promise<AttendanceRecord[]> {
+  const rules = params.rules ? normalizeServiceHoursRules(params.rules) : await fetchServiceHoursRules();
+  const pendingTargets = params.records.filter(
+    (r) => resolveAttendanceVerificationStatus(r) === 'Pending' && isRecordEligibleForHours(r, rules)
+  );
+  if (pendingTargets.length === 0) return [];
+
+  const updatedList: AttendanceRecord[] = [];
+  for (const record of pendingTargets) {
+    const vol = params.volunteersByUid.get(record.uid) || null;
+    const updated = await verifyAttendanceHoursRecord({
+      record,
+      decision: 'Approve',
+      hoursCredited: record.hoursCredited,
+      reason: 'Bulk verified and approved by NSS officer',
+      volunteer: vol,
+      allAttendance: [
+        ...params.allAttendance.filter((a) => !updatedList.some((u) => u.id === a.id)),
+        ...updatedList,
+      ],
+      rules,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      actorRole: params.actorRole,
+    });
+    updatedList.push(updated);
+  }
+  return updatedList;
+}
+
+export async function updateVolunteerAdjustmentHours(params: {
+  volunteer: VolunteerProfile;
+  attendance: AttendanceRecord[];
+  newAdjustmentHours: number;
+  reason: string;
+  rules?: ServiceHoursRulesConfig;
+  actorUid: string;
+  actorEmail: string;
+  actorRole: UserRole;
+}): Promise<void> {
+  const cleanReason = params.reason.trim();
+  if (cleanReason.length < 5 || cleanReason.length > 400) {
+    throw new Error('Please provide a clear audit reason (5–400 characters) for adjustment hours.');
+  }
+  const safeHours = Number(params.newAdjustmentHours);
+  if (!Number.isFinite(safeHours) || safeHours < 0 || safeHours > 1000) {
+    throw new Error('Adjustment hours must be between 0 and 1000.');
+  }
+  const roundedHours = Math.round(safeHours * 100) / 100;
+  const rules = params.rules ? normalizeServiceHoursRules(params.rules) : await fetchServiceHoursRules();
+  const rollup = buildCompactVolunteerRollup(params.volunteer, params.attendance, rules, roundedHours);
+  const previousAdjustment = Number(params.volunteer.adjustmentHours || 0);
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'volunteers', params.volunteer.id), {
+    ...rollup,
+    updatedAt: serverTimestamp(),
+  });
+
+  if (isValidVolunteerLookupId(params.volunteer.volunteerId)) {
+    const publicPayload = buildPublicVolunteerHoursPayload({
+      volunteer: { ...params.volunteer, ...rollup },
+      attendance: params.attendance,
+      rules,
+      adjustmentHoursOverride: roundedHours,
+    });
+    batch.set(doc(db, 'publicVolunteerHours', publicPayload.volunteerId), {
+      ...publicPayload,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  batch.set(doc(db, 'hourAuditLogs', makeId('audit')), {
+    ...buildAuditLogDraft({
+      targetUid: params.volunteer.uid || params.volunteer.volunteerId,
+      volunteerDocId: params.volunteer.id,
+      volunteerId: params.volunteer.volunteerId,
+      volunteerName: params.volunteer.fullName,
+      action: 'ADJUSTMENT_UPDATED',
+      previousHours: previousAdjustment,
+      newHours: roundedHours,
+      reason: cleanReason,
+      performedByUid: params.actorUid,
+      performedByEmail: params.actorEmail,
+      performedByRole: params.actorRole,
+    }),
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `volunteers/${params.volunteer.id}`);
   }
 }
 
@@ -1451,18 +1912,6 @@ export async function issueCertificateWithCounter(params: {
         ...publicVerification,
         updatedAt: serverTimestamp(),
       });
-
-      if (params.uid) {
-        tx.set(doc(db, 'notifications', makeId('notif')), {
-          recipientUid: params.uid,
-          title: 'New Certificate Issued',
-          titleHi: 'नया प्रमाणपत्र जारी',
-          message: `Your ${params.certificateType} (${certificateId}) for ${params.eventName} is now available in your portal.`,
-          messageHi: `${params.eventName} के लिए आपका प्रमाणपत्र (${certificateId}) अब पोर्टल में डाउनलोड के लिए उपलब्ध है।`,
-          read: false,
-          createdAt: serverTimestamp(),
-        });
-      }
 
       return certificateId;
     });
@@ -1657,29 +2106,6 @@ export async function removeAdminRole(targetUid: string): Promise<void> {
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `admins/${targetUid}`);
-  }
-}
-
-export async function sendBroadcastNotification(params: {
-  recipientUid: string;
-  title: string;
-  titleHi?: string;
-  message: string;
-  messageHi?: string;
-}): Promise<void> {
-  const id = makeId('notif');
-  try {
-    await setDoc(doc(db, 'notifications', id), {
-      recipientUid: params.recipientUid || 'ALL',
-      title: params.title.trim(),
-      titleHi: params.titleHi?.trim() || '',
-      message: params.message.trim(),
-      messageHi: params.messageHi?.trim() || '',
-      read: false,
-      createdAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `notifications/${id}`);
   }
 }
 

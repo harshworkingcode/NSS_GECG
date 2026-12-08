@@ -408,7 +408,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                         to={`/events?id=${evt.id}`}
                         className="text-xs font-semibold text-[#D71920] hover:underline"
                       >
-                        {evt.registrationStatus === 'Open' ? t.events.registerNow : t.home.seeAllEvents}
+                        {t.home.seeAllEvents}
                       </Link>
                     </div>
                   </div>
@@ -838,11 +838,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 onClick={() => setSelectedEvent(null)}
                 className="inline-flex items-center gap-1.5 px-5 py-2 bg-[#D71920] text-white rounded-md text-xs font-semibold hover:bg-[#B51218]"
               >
-                <span>
-                  {selectedEvent.registrationStatus === 'Open'
-                    ? t.events.registerNow
-                    : t.home.seeAllEvents}
-                </span>
+                <span>{t.home.seeAllEvents}</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
               </Link>
             </div>

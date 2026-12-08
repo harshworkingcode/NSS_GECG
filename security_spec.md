@@ -26,6 +26,12 @@
    - All `createdAt` / `updatedAt` timestamps on create/update must equal `request.time`.
    - Every string field enforces explicit `.size()` and format bounds matching `firebase-blueprint.json`.
    - All single-document path IDs pass `isValidId()` (`^[a-zA-Z0-9_\-]+$`, `size <= 128`).
+9. **Authenticated UID-Isolated Service Hours & Immutable Audit Trail**:
+   - Individual My Hours access passwords and `VOLUNTEER_HOURS_PEPPER` were removed as redundant; `/my-hours` strictly requires an authenticated, email-verified Firebase user and queries only records matching `request.auth.uid`.
+   - `volunteerHourLedgers` is locked (`allow read, write: if false`).
+   - `attendance/{eventId}_{uid}` prevents duplicate attendance per event/volunteer on `create`, requires Admin/Programme Officer authorization, and separates `Pending`, `Approved`, and `Rejected` records so unapproved entries never inflate verified totals.
+   - `hourAuditLogs/{auditId}` is strictly append-only (`allow update, delete: if false`) and readable only by Staff or the target volunteer (`resource.data.targetUid == request.auth.uid`).
+   - `siteContent/serviceHoursRules` enforces `isSuperAdmin()` for writes and deletes so regular volunteers and non-Super Admin roles cannot alter unit hour ceilings or approval rules.
 
 ## 2. Adversarial Payloads (Must Return PERMISSION_DENIED or HTTP 400/429)
 1. **Self-Admin Role Escalation (`users/{uid}`)**: Signed-in volunteer attempts `setDoc(doc(db, 'users', uid), { ..., role: 'super_admin' })`.
@@ -44,4 +50,5 @@
 14. **Bot Flood / Honeypot Fill (`/api/security/check-submission`)**: Automated script submits filled honeypot or exceeds IP burst threshold.
 15. **Merchandise Order Tampering (`merchandiseOrders`)**: Buyer submits spoofed `orderStatus: 'Delivered'`, marks a COD order as `'Paid (Verified)'`, or bypasses server-side price/stock verification (`/api/merchandise/validate-order`).
 16. **Order PII Enumeration (`merchandiseOrders` / `merchandiseOrderTrackers`)**: Public visitor runs `getDocs(collection(db, 'merchandiseOrders'))` or `getDocs(collection(db, 'merchandiseOrderTrackers'))`; only owning verified users or staff can read full order PII, and `merchandiseOrderTrackers` denies public `list` queries.
-
+17. **Cross-Volunteer Hours & Audit Access (`attendance` / `hourAuditLogs`)**: Unauthenticated visitor or Volunteer A attempts `getDocs` on Volunteer B's `attendance` or `hourAuditLogs`, or a Staff user attempts to edit/delete an immutable `hourAuditLogs` document (all denied).
+18. **Unauthorized Service Hours Rules Modification (`siteContent/serviceHoursRules`)**: Regular volunteer, admin, or programme officer attempts to update or delete `siteContent/serviceHoursRules` (denied; strictly Super Admin only).

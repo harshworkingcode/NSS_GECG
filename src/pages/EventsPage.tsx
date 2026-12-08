@@ -1,22 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Calendar as CalendarIcon, Clock, List, MapPin, Users, CheckCircle2 } from 'lucide-react';
+import { Calendar as CalendarIcon, Clock, List, MapPin, Users } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
-import { useAuth } from '../firebase/AuthContext';
-import {
-  cancelEventRegistration,
-  fetchPublishedEvents,
-  fetchVolunteerPortalData,
-  registerForEvent,
-} from '../firebase/services';
-import type { EventRegistration, NssEvent } from '../types/nss';
+import { fetchPublishedEvents } from '../firebase/services';
+import type { NssEvent } from '../types/nss';
 import { SafeImage } from '../components/SafeImage';
 import { DataErrorState, PaginationBar } from '../components/PageFeedback';
 import { paginateList, resolveAdaptivePageSize, type NetworkConnectionLike } from '../utils/performance';
 
 export const EventsPage: React.FC = () => {
   const { t, pickText } = useI18n();
-  const { user, volunteerProfile, signInWithGoogle } = useAuth();
   const pageStep = useMemo(() => {
     const conn =
       typeof navigator !== 'undefined'
@@ -26,12 +19,9 @@ export const EventsPage: React.FC = () => {
   }, []);
 
   const [events, setEvents] = useState<NssEvent[]>([]);
-  const [myRegistrations, setMyRegistrations] = useState<EventRegistration[]>([]);
   const [tab, setTab] = useState<'ALL' | 'Upcoming' | 'Ongoing' | 'Completed'>('ALL');
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list');
   const [selectedEvent, setSelectedEvent] = useState<NssEvent | null>(null);
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(pageStep);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -49,18 +39,12 @@ export const EventsPage: React.FC = () => {
         const matched = evtList.find((e) => e.id === targetEventId);
         if (matched) setSelectedEvent(matched);
       }
-      if (user) {
-        const portal = await fetchVolunteerPortalData(user.uid);
-        setMyRegistrations(portal.registrations);
-      } else {
-        setMyRegistrations([]);
-      }
     } catch {
       setError(true);
     } finally {
       setLoading(false);
     }
-  }, [user, targetEventId]);
+  }, [targetEventId]);
 
   useEffect(() => {
     void loadData();
@@ -74,14 +58,6 @@ export const EventsPage: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedEvent]);
-
-  const regByEventId = useMemo(() => {
-    const map: Record<string, EventRegistration> = {};
-    for (const r of myRegistrations) {
-      map[r.eventId] = r;
-    }
-    return map;
-  }, [myRegistrations]);
 
   const filtered = useMemo(() => {
     if (tab === 'ALL') return events;
@@ -100,51 +76,6 @@ export const EventsPage: React.FC = () => {
     return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b));
   }, [filtered]);
 
-  const handleRegister = async (evt: NssEvent) => {
-    if (!user) {
-      await signInWithGoogle();
-      return;
-    }
-    setFeedback(null);
-    setBusyId(evt.id);
-    try {
-      await registerForEvent({
-        event: evt,
-        uid: user.uid,
-        email: user.email || '',
-        displayName: user.displayName || 'Volunteer',
-        volunteerProfile,
-      });
-      setFeedback({ type: 'ok', text: t.events.registrationSuccess });
-      await loadData();
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : t.common.error,
-      });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleCancel = async (evt: NssEvent) => {
-    if (!user) return;
-    setFeedback(null);
-    setBusyId(evt.id);
-    try {
-      await cancelEventRegistration(evt.id, user.uid);
-      setFeedback({ type: 'ok', text: t.events.cancelSuccess });
-      await loadData();
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : t.common.error,
-      });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <div className="bg-white min-h-[75vh]">
       <section className="bg-[#F3F5F7] border-b border-slate-200">
@@ -157,26 +88,6 @@ export const EventsPage: React.FC = () => {
       </section>
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
-        {feedback && (
-          <div
-            role="status"
-            className={`mb-6 p-4 rounded-lg border text-sm font-medium flex items-center justify-between ${
-              feedback.type === 'ok'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-red-50 border-red-200 text-red-900'
-            }`}
-          >
-            <span>{feedback.text}</span>
-            <button
-              type="button"
-              onClick={() => setFeedback(null)}
-              className="text-xs underline ml-4"
-            >
-              {t.common.close}
-            </button>
-          </div>
-        )}
-
         {/* Controls Row */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200">
           <div className="flex flex-wrap gap-1.5 bg-[#F3F5F7] p-1 rounded-lg self-start" role="group" aria-label="Event category filter">
@@ -295,107 +206,75 @@ export const EventsPage: React.FC = () => {
         ) : (
           <>
             <div className="mt-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {pagination.visibleItems.map((evt) => {
-                const myReg = regByEventId[evt.id];
-                const isRegistered = myReg?.status === 'Registered';
-                const isOpen = evt.registrationStatus === 'Open' && evt.category !== 'Completed';
-
-                return (
-                  <article
-                    key={evt.id}
-                    className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col"
-                  >
-                    {evt.coverImage && (
-                      <div className="h-44 overflow-hidden bg-[#F3F5F7]">
-                        <SafeImage
-                          src={evt.coverImage}
-                          alt={pickText(evt.title, evt.titleHi)}
-                          className="w-full h-full object-cover"
-                          sizes="(max-width: 1024px) 100vw, 50vw"
-                        />
-                      </div>
-                    )}
-                    <div className="p-6 flex-1 flex flex-col">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B7280]">
-                        <span className="font-semibold text-[#D71920]">{evt.category}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">{evt.date}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">
-                          {evt.startTime} – {evt.endTime}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-medium text-[#14213D]">{evt.registrationStatus}</span>
-                      </div>
-
-                      <h2 className="mt-2 font-heading text-xl font-bold text-[#14213D]">
-                        {pickText(evt.title, evt.titleHi)}
-                      </h2>
-
-                      <p className="mt-2 text-sm text-[#6B7280] line-clamp-3 flex-1">
-                        {pickText(evt.description, evt.descriptionHi)}
-                      </p>
-
-                      <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs text-[#6B7280]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-[#14213D]" aria-hidden="true" />
-                          <span className="truncate">{evt.venue}</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 tabular-nums">
-                          <Users className="w-3.5 h-3.5 text-[#14213D]" aria-hidden="true" />
-                          {t.events.capacity}: {evt.registrationCapacity}
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 col-span-2 tabular-nums">
-                          <Clock className="w-3.5 h-3.5 text-[#14213D]" aria-hidden="true" />
-                          {t.events.deadline}: {evt.registrationDeadline}
-                        </span>
-                      </div>
-
-                      <div className="mt-5 flex flex-wrap items-center gap-3">
-                        {isRegistered ? (
-                          <>
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
-                              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                              <span>{t.events.registered}</span>
-                            </span>
-                            {evt.category !== 'Completed' && (
-                              <button
-                                type="button"
-                                disabled={busyId === evt.id}
-                                onClick={() => void handleCancel(evt)}
-                                className="px-3.5 py-2 border border-slate-200 text-xs font-semibold text-[#252525] rounded-md hover:bg-[#F3F5F7] disabled:opacity-50"
-                              >
-                                {t.events.cancelRegistration}
-                              </button>
-                            )}
-                          </>
-                        ) : isOpen ? (
-                          <button
-                            type="button"
-                            disabled={busyId === evt.id}
-                            onClick={() => void handleRegister(evt)}
-                            className="px-4 py-2 bg-[#D71920] text-white text-xs font-semibold rounded-md hover:bg-[#B51218] transition-colors disabled:opacity-50"
-                          >
-                            {user ? t.events.registerNow : t.events.signInToRegister}
-                          </button>
-                        ) : (
-                          <span className="text-xs font-medium text-[#6B7280]">
-                            {t.events.registrationClosed}
-                          </span>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => setSelectedEvent(evt)}
-                          className="px-4 py-2 border border-[#14213D] text-[#14213D] text-xs font-semibold rounded-md hover:bg-[#F3F5F7] transition-colors ml-auto"
-                        >
-                          {t.activities.viewDetails}
-                        </button>
-                      </div>
+              {pagination.visibleItems.map((evt) => (
+                <article
+                  key={evt.id}
+                  className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col"
+                >
+                  {evt.coverImage && (
+                    <div className="h-44 overflow-hidden bg-[#F3F5F7]">
+                      <SafeImage
+                        src={evt.coverImage}
+                        alt={pickText(evt.title, evt.titleHi)}
+                        className="w-full h-full object-cover"
+                        sizes="(max-width: 1024px) 100vw, 50vw"
+                      />
                     </div>
-                  </article>
-                );
-              })}
+                  )}
+                  <div className="p-6 flex-1 flex flex-col">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B7280]">
+                      <span className="font-semibold text-[#D71920]">{evt.category}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">{evt.date}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">
+                        {evt.startTime} – {evt.endTime}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-medium text-[#14213D]">{evt.registrationStatus}</span>
+                    </div>
+
+                    <h2 className="mt-2 font-heading text-xl font-bold text-[#14213D]">
+                      {pickText(evt.title, evt.titleHi)}
+                    </h2>
+
+                    <p className="mt-2 text-sm text-[#6B7280] line-clamp-3 flex-1">
+                      {pickText(evt.description, evt.descriptionHi)}
+                    </p>
+
+                    <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs text-[#6B7280]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#14213D]" aria-hidden="true" />
+                        <span className="truncate">{evt.venue}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 tabular-nums">
+                        <Users className="w-3.5 h-3.5 text-[#14213D]" aria-hidden="true" />
+                        {t.events.capacity}: {evt.registrationCapacity}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 col-span-2 tabular-nums">
+                        <Clock className="w-3.5 h-3.5 text-[#14213D]" aria-hidden="true" />
+                        {t.events.deadline}: {evt.registrationDeadline}
+                      </span>
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                      <span className="text-xs font-medium text-[#6B7280]">
+                        {evt.registrationStatus === 'Open' && evt.category !== 'Completed'
+                          ? t.events.openNotice
+                          : t.events.registrationClosed}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => setSelectedEvent(evt)}
+                        className="px-4 py-2 border border-[#14213D] text-[#14213D] text-xs font-semibold rounded-md hover:bg-[#F3F5F7] transition-colors ml-auto"
+                      >
+                        {t.activities.viewDetails}
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
             </div>
 
             <PaginationBar

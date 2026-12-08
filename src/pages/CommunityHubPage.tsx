@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Droplets, HeartHandshake, UserCheck, UserPlus } from 'lucide-react';
+import { ArrowRight, Calendar, Droplets, HeartHandshake } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
 import { SectionReveal } from '../components/MotionPrimitives';
 import { SafeImage } from '../components/SafeImage';
@@ -10,20 +10,12 @@ export const CommunityHubPage: React.FC = () => {
 
   const pathways = [
     {
-      to: '/register',
-      icon: UserPlus,
-      title: t.communityHub.joinCardTitle,
-      desc: t.communityHub.joinCardDesc,
-      cta: t.nav.joinNss,
-      primary: true,
-    },
-    {
-      to: '/volunteer',
-      icon: UserCheck,
+      to: '/events',
+      icon: Calendar,
       title: t.communityHub.portalCardTitle,
       desc: t.communityHub.portalCardDesc,
-      cta: t.nav.volunteerPortal,
-      primary: false,
+      cta: t.nav.events,
+      primary: true,
     },
     {
       to: '/blood-donation',
@@ -52,7 +44,7 @@ export const CommunityHubPage: React.FC = () => {
       </section>
 
       <section className="bg-[#F3F5F7] border-b border-slate-200">
-        <SectionReveal className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-3 gap-6">
+        <SectionReveal className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-2 gap-6">
           {pathways.map((item) => {
             const Icon = item.icon;
             return (

@@ -13,8 +13,15 @@ import type {
   NssActivity,
   NssEvent,
   PublishStatus,
+  ServiceHoursRulesConfig,
+  UserRole,
   VolunteerProfile,
 } from '../../types/nss';
+import {
+  DEFAULT_SERVICE_HOURS_RULES,
+  NSS_ACTIVITY_CATEGORIES,
+  resolveAttendanceVerificationStatus,
+} from '../../utils/hours';
 import { buildCsvContent, isSafeUrl } from '../../utils/validation';
 
 function triggerCsvDownload(filename: string, headers: string[], rows: unknown[][]) {
@@ -436,6 +443,9 @@ const EMPTY_EVENT_FORM = {
   description: '',
   descriptionHi: '',
   category: 'Upcoming' as EventCategory,
+  activityCategory: NSS_ACTIVITY_CATEGORIES[0] as string,
+  allocatedHours: 4,
+  maxHours: 8,
   coverImage: '',
   date: new Date().toISOString().slice(0, 10),
   startTime: '09:30',
@@ -478,6 +488,9 @@ export const AdminEventsPanel: React.FC<EventsPanelProps> = ({
       description: evt.description || '',
       descriptionHi: evt.descriptionHi || '',
       category: evt.category || 'Upcoming',
+      activityCategory: evt.activityCategory || NSS_ACTIVITY_CATEGORIES[0],
+      allocatedHours: Number(evt.allocatedHours || 4),
+      maxHours: Number(evt.maxHours || 8),
       coverImage: evt.coverImage || '',
       date: evt.date || '',
       startTime: evt.startTime || '',
@@ -513,6 +526,9 @@ export const AdminEventsPanel: React.FC<EventsPanelProps> = ({
         titleHi: form.titleHi.trim(),
         description: form.description.trim(),
         descriptionHi: form.descriptionHi.trim(),
+        activityCategory: form.activityCategory,
+        allocatedHours: Math.max(0, Number(form.allocatedHours || 0)),
+        maxHours: Math.max(Number(form.allocatedHours || 0), Number(form.maxHours || 0)),
         venue: form.venue.trim(),
         coverImage: form.coverImage.trim(),
         registrationCapacity: Number(form.registrationCapacity || 0),
@@ -598,7 +614,7 @@ export const AdminEventsPanel: React.FC<EventsPanelProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#14213D] mb-1">Category</label>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Timeline Category</label>
               <select
                 value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value as EventCategory })}
@@ -608,6 +624,49 @@ export const AdminEventsPanel: React.FC<EventsPanelProps> = ({
                 <option value="Ongoing">Ongoing</option>
                 <option value="Completed">Completed</option>
               </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">NSS Activity Category</label>
+              <select
+                value={form.activityCategory}
+                onChange={(e) => setForm({ ...form, activityCategory: e.target.value })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+              >
+                {NSS_ACTIVITY_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">
+                Default / Max Service Hours
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min={0.5}
+                  max={120}
+                  step={0.5}
+                  value={form.allocatedHours}
+                  onChange={(e) => setForm({ ...form, allocatedHours: Number(e.target.value) })}
+                  placeholder="Default hrs"
+                  title="Default allocated hours"
+                  className="w-1/2 px-2 py-2 text-sm border border-slate-300 rounded-md"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={120}
+                  step={0.5}
+                  value={form.maxHours}
+                  onChange={(e) => setForm({ ...form, maxHours: Number(e.target.value) })}
+                  placeholder="Max hrs"
+                  title="Max cap hours"
+                  className="w-1/2 px-2 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#14213D] mb-1">Event Date *</label>
@@ -937,7 +996,10 @@ interface AttendancePanelProps {
   registrations: EventRegistration[];
   volunteers: VolunteerProfile[];
   attendance: AttendanceRecord[];
+  serviceHoursRules?: ServiceHoursRulesConfig;
   markedByUid: string;
+  actorEmail?: string;
+  actorRole?: UserRole;
   onRefresh: () => Promise<void>;
   onFeedback: (msg: string, isError?: boolean) => void;
 }
@@ -947,16 +1009,27 @@ export const AdminAttendancePanel: React.FC<AttendancePanelProps> = ({
   registrations,
   volunteers,
   attendance,
+  serviceHoursRules = DEFAULT_SERVICE_HOURS_RULES,
   markedByUid,
+  actorEmail = '',
+  actorRole = 'programme_officer',
   onRefresh,
   onFeedback,
 }) => {
   const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id || '');
-  const [defaultHours, setDefaultHours] = useState<number>(4);
+  const selectedEvent = events.find((e) => e.id === selectedEventId) || events[0];
+  const [defaultHours, setDefaultHours] = useState<number>(
+    selectedEvent?.allocatedHours || serviceHoursRules.defaultEventHours || 4
+  );
+  const [correctionReason, setCorrectionReason] = useState('');
   const [savingUid, setSavingUid] = useState<string | null>(null);
   const [manualVolunteerId, setManualVolunteerId] = useState<string>('');
 
-  const selectedEvent = events.find((e) => e.id === selectedEventId) || events[0];
+  const handleSelectEvent = (nextId: string) => {
+    setSelectedEventId(nextId);
+    const evt = events.find((e) => e.id === nextId);
+    setDefaultHours(evt?.allocatedHours || serviceHoursRules.defaultEventHours || 4);
+  };
 
   const eventRoster = useMemo(() => {
     if (!selectedEvent) return [];
@@ -998,19 +1071,37 @@ export const AdminAttendancePanel: React.FC<AttendancePanelProps> = ({
     if (!selectedEvent) return;
     setSavingUid(participant.uid);
     try {
-      await saveAttendanceRecord({
+      const matchedVolunteer = volunteers.find(
+        (v) =>
+          (v.uid && v.uid === participant.uid) ||
+          (participant.volunteerId && v.volunteerId === participant.volunteerId) ||
+          v.volunteerId === participant.uid
+      );
+      const saved = await saveAttendanceRecord({
         eventId: selectedEvent.id,
         eventTitle: selectedEvent.title,
+        eventCategory: selectedEvent.activityCategory,
         eventDate: selectedEvent.date,
         uid: participant.uid,
         volunteerId: participant.volunteerId,
         volunteerName: participant.name,
         status,
-        hoursCredited: status === 'Present' ? hours : 0,
+        hoursCredited: status === 'Present' || serviceHoursRules.eligibleStatuses.includes(status) ? hours : 0,
         markedBy: markedByUid,
+        actorUid: markedByUid,
+        actorEmail,
+        actorRole,
+        correctionReason: correctionReason.trim() || undefined,
+        volunteer: matchedVolunteer,
+        event: selectedEvent,
+        rules: serviceHoursRules,
+        allAttendance: attendance,
       });
       await onRefresh();
-      onFeedback(`Attendance saved for ${participant.name} (${status}).`);
+      setCorrectionReason('');
+      onFeedback(
+        `Attendance saved for ${participant.name} (${status} · ${saved.verificationStatus || 'Approved'}).`
+      );
     } catch (err) {
       onFeedback(err instanceof Error ? err.message : 'Unable to save attendance.', true);
     } finally {
@@ -1037,7 +1128,10 @@ export const AdminAttendancePanel: React.FC<AttendancePanelProps> = ({
         <div>
           <h2 className="font-heading text-lg font-semibold text-[#14213D]">Attendance & Service Hours</h2>
           <p className="text-xs text-[#6B7280]">
-            Mark verified attendance for registered or walk-in NSS volunteers and export records.
+            Mark attendance for registered or walk-in NSS volunteers.{' '}
+            {serviceHoursRules.requireApproval
+              ? 'New entries start as Pending until approved under Service Hours & Rules.'
+              : 'Entries auto-approve per active unit rules.'}
           </p>
         </div>
         {selectedEvent && (
@@ -1046,10 +1140,18 @@ export const AdminAttendancePanel: React.FC<AttendancePanelProps> = ({
             onClick={() =>
               triggerCsvDownload(
                 `attendance-${selectedEvent.id}.csv`,
-                ['Event', 'Date', 'Volunteer ID', 'Name', 'Status', 'Hours Credited'],
+                ['Event', 'Date', 'Volunteer ID', 'Name', 'Status', 'Verification', 'Hours Credited'],
                 attendance
                   .filter((a) => a.eventId === selectedEvent.id)
-                  .map((a) => [a.eventTitle, a.eventDate, a.volunteerId || '', a.volunteerName, a.status, a.hoursCredited])
+                  .map((a) => [
+                    a.eventTitle,
+                    a.eventDate,
+                    a.volunteerId || '',
+                    a.volunteerName,
+                    a.status,
+                    resolveAttendanceVerificationStatus(a),
+                    a.hoursCredited,
+                  ])
               )
             }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md"
@@ -1059,12 +1161,12 @@ export const AdminAttendancePanel: React.FC<AttendancePanelProps> = ({
         )}
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-xl p-5 grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+      <div className="bg-white border border-slate-200 rounded-xl p-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
         <div>
           <label className="block text-xs font-semibold text-[#14213D] mb-1">Select Event</label>
           <select
             value={selectedEvent?.id || ''}
-            onChange={(e) => setSelectedEventId(e.target.value)}
+            onChange={(e) => handleSelectEvent(e.target.value)}
             className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
           >
             {events.length === 0 && <option value="">No events available</option>}
@@ -1076,14 +1178,29 @@ export const AdminAttendancePanel: React.FC<AttendancePanelProps> = ({
           </select>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-[#14213D] mb-1">Default Hours Credited</label>
+          <label className="block text-xs font-semibold text-[#14213D] mb-1">
+            Hours to Record (Cap: {selectedEvent?.maxHours || serviceHoursRules.maxHoursPerEvent} hrs)
+          </label>
           <input
             type="number"
             min={0}
-            max={120}
+            max={selectedEvent?.maxHours || serviceHoursRules.maxHoursPerEvent}
+            step={serviceHoursRules.allowPartialHours ? 0.5 : 1}
             value={defaultHours}
             onChange={(e) => setDefaultHours(Number(e.target.value))}
             className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold text-[#14213D] mb-1">
+            Correction Reason (if modifying Approved entry)
+          </label>
+          <input
+            type="text"
+            value={correctionReason}
+            onChange={(e) => setCorrectionReason(e.target.value)}
+            placeholder="Optional unless editing Approved mark"
+            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
           />
         </div>
         <div>
@@ -1122,7 +1239,8 @@ export const AdminAttendancePanel: React.FC<AttendancePanelProps> = ({
               <tr>
                 <th className="px-4 py-3">Volunteer ID</th>
                 <th className="px-4 py-3">Name</th>
-                <th className="px-4 py-3">Current Status</th>
+                <th className="px-4 py-3">Attendance</th>
+                <th className="px-4 py-3">Verification</th>
                 <th className="px-4 py-3">Hours</th>
                 <th className="px-4 py-3 text-right">Mark Attendance</th>
               </tr>
@@ -1130,19 +1248,37 @@ export const AdminAttendancePanel: React.FC<AttendancePanelProps> = ({
             <tbody className="divide-y divide-slate-200">
               {!selectedEvent || eventRoster.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-[#6B7280]">
+                  <td colSpan={6} className="px-4 py-8 text-center text-[#6B7280]">
                     No registered or logged participants for this event yet.
                   </td>
                 </tr>
               ) : (
                 eventRoster.map((p) => {
                   const rec = getAttRecord(p.uid);
+                  const verStatus = rec ? resolveAttendanceVerificationStatus(rec) : null;
                   return (
                     <tr key={p.uid}>
                       <td className="px-4 py-3 font-mono text-xs">{p.volunteerId || p.uid.slice(0, 10)}</td>
                       <td className="px-4 py-3 font-medium text-[#14213D]">{p.name}</td>
                       <td className="px-4 py-3 text-xs font-semibold">
                         {rec ? rec.status : 'Not Marked'}
+                      </td>
+                      <td className="px-4 py-3 text-xs font-semibold">
+                        {verStatus ? (
+                          <span
+                            className={`inline-flex px-2 py-0.5 rounded ${
+                              verStatus === 'Approved'
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : verStatus === 'Rejected'
+                                  ? 'bg-red-50 text-[#D71920] border border-red-200'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {verStatus}
+                          </span>
+                        ) : (
+                          '—'
+                        )}
                       </td>
                       <td className="px-4 py-3 text-xs tabular-nums">
                         {rec ? `${rec.hoursCredited} hrs` : '-'}

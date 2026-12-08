@@ -150,12 +150,6 @@ export const AboutNssPage: React.FC<{ embedded?: boolean }> = ({ embedded = fals
             <span>{t.nav.aboutUnit}</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </Link>
-          <Link
-            to="/register"
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#D71920] text-white text-sm font-semibold rounded-md hover:bg-[#B51218] transition-colors"
-          >
-            <span>{t.nav.joinNss}</span>
-          </Link>
         </div>
       </section>
     </div>

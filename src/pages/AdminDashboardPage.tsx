@@ -8,6 +8,7 @@ import {
   Calendar,
   CheckSquare,
   ChevronDown,
+  Clock,
   FileText,
   Globe,
   HelpCircle,
@@ -41,6 +42,7 @@ import type {
   GalleryAlbum,
   GalleryItem,
   HeroSlideItem,
+  HourAuditLog,
   MerchandiseOrder,
   MerchandiseProduct,
   NssActivity,
@@ -48,14 +50,15 @@ import type {
   NssNotice,
   NssObjectiveItem,
   ProfessorMessageItem,
+  ServiceHoursRulesConfig,
   SiteContactInfo,
   SiteLegalContent,
   SiteSettings,
   SiteStatistics,
   TeamMember,
-  VolunteerApplication,
   VolunteerProfile,
 } from '../types/nss';
+import { DEFAULT_SERVICE_HOURS_RULES } from '../utils/hours';
 import { canExportSensitiveData } from '../utils/security';
 import { AdminOverviewAnalytics, type AdminTabKey } from '../components/admin/AdminOverviewAnalytics';
 import {
@@ -63,6 +66,7 @@ import {
   AdminAttendancePanel,
   AdminEventsPanel,
 } from '../components/admin/AdminProgramsPanels';
+import { AdminServiceHoursPanel } from '../components/admin/AdminServiceHoursPanel';
 import {
   AdminCertificatesPanel,
   AdminVolunteersPanel,
@@ -109,15 +113,16 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
   {
     id: 'grp_volunteers',
     title: 'Volunteers',
-    items: [{ key: 'volunteers', label: 'Volunteers & Applications', icon: Users }],
+    items: [{ key: 'volunteers', label: 'Volunteers', icon: Users }],
   },
   {
     id: 'grp_programs',
     title: 'Activities & Events',
     items: [
       { key: 'activities', label: 'Activities & Reports', icon: FileText },
-      { key: 'events', label: 'Events & Registrations', icon: Calendar },
-      { key: 'attendance', label: 'Attendance & Hours', icon: CheckSquare },
+      { key: 'events', label: 'Events & Schedules', icon: Calendar },
+      { key: 'attendance', label: 'Mark Attendance', icon: CheckSquare },
+      { key: 'serviceHours', label: 'Service Hours & Rules', icon: Clock },
     ],
   },
   {
@@ -195,11 +200,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
   const [loadingData, setLoadingData] = useState(false);
   const [feedback, setFeedback] = useState<{ msg: string; isError: boolean } | null>(null);
 
-  const [applications, setApplications] = useState<VolunteerApplication[]>([]);
   const [volunteers, setVolunteers] = useState<VolunteerProfile[]>([]);
   const [events, setEvents] = useState<NssEvent[]>([]);
   const [registrations, setRegistrations] = useState<EventRegistration[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [hourAuditLogs, setHourAuditLogs] = useState<HourAuditLog[]>([]);
+  const [serviceHoursRules, setServiceHoursRules] = useState<ServiceHoursRulesConfig>(
+    DEFAULT_SERVICE_HOURS_RULES
+  );
   const [activities, setActivities] = useState<NssActivity[]>([]);
   const [albums, setAlbums] = useState<GalleryAlbum[]>([]);
   const [galleryItems, setGalleryItems] = useState<GalleryItem[]>([]);
@@ -221,11 +229,12 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     setLoadingData(true);
     try {
       const data = await fetchAllAdminCollections();
-      setApplications(data.applications);
       setVolunteers(data.volunteers);
       setEvents(data.events);
       setRegistrations(data.registrations);
       setAttendance(data.attendance);
+      setHourAuditLogs(data.hourAuditLogs);
+      setServiceHoursRules(data.serviceHoursRules);
       setActivities(data.activities);
       setAlbums(data.albums);
       setGalleryItems(data.galleryItems);
@@ -469,20 +478,24 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           <AdminOverviewAnalytics
             mode={activeTab}
             volunteers={volunteers}
-            applications={applications}
             activities={activities}
             events={events}
             attendance={attendance}
             certificates={certificates}
             messages={messages}
+            serviceHoursRules={serviceHoursRules}
             onNavigateTab={setActiveTab}
           />
         )}
 
         {activeTab === 'volunteers' && (
           <AdminVolunteersPanel
-            applications={applications}
             volunteers={volunteers}
+            attendance={attendance}
+            serviceHoursRules={serviceHoursRules}
+            actorUid={user.uid}
+            actorEmail={user.email || ''}
+            actorRole={role || 'programme_officer'}
             canExportSensitive={canExportSensitive}
             onRefresh={loadData}
             onFeedback={showFeedback}
@@ -505,7 +518,25 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
             registrations={registrations}
             volunteers={volunteers}
             attendance={attendance}
+            serviceHoursRules={serviceHoursRules}
             markedByUid={user.uid}
+            actorEmail={user.email || ''}
+            actorRole={role || 'programme_officer'}
+            onRefresh={loadData}
+            onFeedback={showFeedback}
+          />
+        )}
+
+        {activeTab === 'serviceHours' && (
+          <AdminServiceHoursPanel
+            volunteers={volunteers}
+            events={events}
+            attendance={attendance}
+            hourAuditLogs={hourAuditLogs}
+            serviceHoursRules={serviceHoursRules}
+            actorUid={user.uid}
+            actorEmail={user.email || ''}
+            actorRole={role || 'programme_officer'}
             onRefresh={loadData}
             onFeedback={showFeedback}
           />

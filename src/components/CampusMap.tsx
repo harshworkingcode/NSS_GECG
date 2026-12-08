@@ -7,7 +7,7 @@ import {
   Pin,
   useAdvancedMarkerRef,
 } from '@vis.gl/react-google-maps';
-import { ExternalLink, MapPin, Navigation } from 'lucide-react';
+import { ExternalLink, Navigation } from 'lucide-react';
 import {
   OFFICIAL_GEC_GODDA_ADDRESS,
   OFFICIAL_GEC_GODDA_ADDRESS_HI,
@@ -87,7 +87,13 @@ export const CampusMap: React.FC<CampusMapProps> = ({
 
   const resolvedAddress = resolveOfficialCampusAddress(address);
   const center = resolveOfficialCampusCoords(lat, lng);
-  const destinationQuery = `${institutionName || 'Government Engineering College Godda'}, ${resolvedAddress}`;
+  const isDefaultGecCampus =
+    !institutionName ||
+    institutionName.toLowerCase().includes('godda') ||
+    resolvedAddress.toLowerCase().includes('poreyahat');
+  const destinationQuery = isDefaultGecCampus
+    ? 'Government Engineering College Poreyahat Godda, Jharkhand 814153'
+    : `${institutionName}, ${resolvedAddress}`;
 
   const externalMapHref = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
     destinationQuery
@@ -127,51 +133,28 @@ export const CampusMap: React.FC<CampusMapProps> = ({
     </div>
   );
 
+  const embedMapSrc = `https://maps.google.com/maps?q=${encodeURIComponent(
+    destinationQuery
+  )}&t=&z=15&ie=UTF8&iwloc=&output=embed`;
+
   if (!apiKey || mapUnavailable) {
     return (
       <div className="space-y-3">
         <div
-          className={`${compact ? 'min-h-[156px] p-4' : 'h-80 p-6'} w-full rounded-xl border flex flex-col justify-between ${
-            darkSurface
-              ? 'bg-[#1E3158]/70 border-white/15 text-white'
-              : 'bg-[#F3F5F7] border-slate-200 text-[#14213D]'
+          className={`${compact ? 'h-40' : 'h-80'} w-full rounded-xl overflow-hidden border ${
+            darkSurface ? 'border-white/20 bg-[#1E3158]/60' : 'border-slate-200 bg-[#F3F5F7]'
           }`}
         >
-          <div className="flex items-start gap-3">
-            <div
-              className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                darkSurface ? 'bg-[#D71920] text-white' : 'bg-white border border-slate-200 text-[#D71920]'
-              }`}
-            >
-              <MapPin className="w-4 h-4" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p
-                className={`font-heading ${compact ? 'text-sm' : 'text-base'} font-semibold ${
-                  darkSurface ? 'text-white' : 'text-[#14213D]'
-                }`}
-              >
-                {institutionName}
-              </p>
-              <p
-                className={`text-xs mt-1 leading-relaxed ${
-                  darkSurface ? 'text-slate-200' : 'text-[#4B5563]'
-                }`}
-              >
-                {resolvedAddress}
-              </p>
-              <p
-                className={`text-[11px] mt-1.5 tabular-nums ${
-                  darkSurface ? 'text-slate-300' : 'text-[#6B7280]'
-                }`}
-              >
-                {center.lat.toFixed(4)}° N, {center.lng.toFixed(4)}° E
-              </p>
-            </div>
-          </div>
-
-          <div className="pt-3">{actionButtons}</div>
+          <iframe
+            title={`Google Map — ${institutionName}`}
+            src={embedMapSrc}
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+            className="w-full h-full border-0"
+            allowFullScreen
+          />
         </div>
+        <div>{actionButtons}</div>
       </div>
     );
   }

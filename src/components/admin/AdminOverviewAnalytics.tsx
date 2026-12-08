@@ -6,21 +6,23 @@ import {
   YAxis,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
   CartesianGrid,
 } from 'recharts';
-import { Users, Calendar, Award, FileText, Mail, CheckCircle2, Clock } from 'lucide-react';
+import { Users, Calendar, Award, FileText, Mail, CheckCircle2 } from 'lucide-react';
 import type {
   AttendanceRecord,
   CertificateRecord,
   ContactMessage,
   NssActivity,
   NssEvent,
-  VolunteerApplication,
+  ServiceHoursRulesConfig,
   VolunteerProfile,
 } from '../../types/nss';
+import {
+  DEFAULT_SERVICE_HOURS_RULES,
+  isRecordEligibleForHours,
+  resolveAttendanceVerificationStatus,
+} from '../../utils/hours';
 
 export type AdminTabKey =
   | 'overview'
@@ -28,6 +30,7 @@ export type AdminTabKey =
   | 'activities'
   | 'events'
   | 'attendance'
+  | 'serviceHours'
   | 'volunteers'
   | 'certificates'
   | 'gallery'
@@ -44,39 +47,52 @@ export type AdminTabKey =
 interface OverviewAnalyticsProps {
   mode: 'overview' | 'analytics';
   volunteers: VolunteerProfile[];
-  applications: VolunteerApplication[];
   activities: NssActivity[];
   events: NssEvent[];
   attendance: AttendanceRecord[];
   certificates: CertificateRecord[];
   messages: ContactMessage[];
+  serviceHoursRules?: ServiceHoursRulesConfig;
   onNavigateTab: (tab: AdminTabKey) => void;
 }
-
-const CHART_COLORS = ['#14213D', '#D71920', '#D4A017', '#2563EB', '#059669', '#6B7280'];
 
 export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
   mode,
   volunteers,
-  applications,
   activities,
   events,
   attendance,
   certificates,
   messages,
+  serviceHoursRules = DEFAULT_SERVICE_HOURS_RULES,
   onNavigateTab,
 }) => {
   const activeVolunteers = volunteers.filter((v) => v.membershipStatus === 'Active').length;
-  const pendingApplications = applications.filter(
-    (a) => a.status === 'Pending' || a.status === 'Under Review'
-  ).length;
   const upcomingEvents = events.filter((e) => e.category === 'Upcoming' || e.category === 'Ongoing').length;
   const completedEvents = events.filter((e) => e.category === 'Completed').length;
   const validCertificates = certificates.filter((c) => c.status === 'Valid').length;
   const unreadMessages = messages.filter((m) => m.status === 'Unread').length;
-  const totalCreditedHours = attendance
-    .filter((a) => a.status === 'Present')
-    .reduce((acc, a) => acc + Number(a.hoursCredited || 0), 0);
+
+  const approvedEligibleAttendance = attendance.filter(
+    (a) =>
+      resolveAttendanceVerificationStatus(a) === 'Approved' &&
+      isRecordEligibleForHours(a, serviceHoursRules)
+  );
+  const pendingHoursCount = attendance.filter(
+    (a) =>
+      resolveAttendanceVerificationStatus(a) === 'Pending' &&
+      isRecordEligibleForHours(a, serviceHoursRules)
+  ).length;
+  const adjustmentTotal = volunteers.reduce(
+    (acc, v) => acc + Math.max(0, Number(v.adjustmentHours || 0)),
+    0
+  );
+  const totalCreditedHours =
+    Math.round(
+      (approvedEligibleAttendance.reduce((acc, a) => acc + Number(a.hoursCredited || 0), 0) +
+        adjustmentTotal) *
+        100
+    ) / 100;
 
   const deptDistribution = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -91,11 +107,9 @@ export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
 
   const hoursByEvent = useMemo(() => {
     const totals: Record<string, number> = {};
-    for (const rec of attendance) {
-      if (rec.status === 'Present') {
-        const label = rec.eventTitle || rec.eventId;
-        totals[label] = (totals[label] || 0) + Number(rec.hoursCredited || 0);
-      }
+    for (const rec of approvedEligibleAttendance) {
+      const label = rec.eventTitle || rec.eventId;
+      totals[label] = (totals[label] || 0) + Number(rec.hoursCredited || 0);
     }
     return Object.entries(totals)
       .map(([event, hours]) => ({
@@ -103,22 +117,7 @@ export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
         hours,
       }))
       .slice(0, 8);
-  }, [attendance]);
-
-  const appStatusData = useMemo(() => {
-    const statuses: Record<string, number> = {
-      Pending: 0,
-      'Under Review': 0,
-      Approved: 0,
-      Rejected: 0,
-    };
-    for (const app of applications) {
-      statuses[app.status] = (statuses[app.status] || 0) + 1;
-    }
-    return Object.entries(statuses)
-      .filter(([, value]) => value > 0)
-      .map(([name, value]) => ({ name, value }));
-  }, [applications]);
+  }, [approvedEligibleAttendance]);
 
   if (mode === 'overview') {
     const metrics = [
@@ -127,13 +126,6 @@ export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
         value: volunteers.length,
         sub: `${activeVolunteers} Active`,
         icon: Users,
-        tab: 'volunteers' as AdminTabKey,
-      },
-      {
-        label: 'Pending Applications',
-        value: pendingApplications,
-        sub: `${applications.length} Total`,
-        icon: Clock,
         tab: 'volunteers' as AdminTabKey,
       },
       {
@@ -158,11 +150,14 @@ export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
         tab: 'certificates' as AdminTabKey,
       },
       {
-        label: 'Verified Hours Logged',
+        label: 'Verified Service Hours',
         value: totalCreditedHours,
-        sub: `${attendance.filter((a) => a.status === 'Present').length} Present Marks`,
+        sub:
+          pendingHoursCount > 0
+            ? `${pendingHoursCount} Pending Verification`
+            : `${approvedEligibleAttendance.length} Approved Marks`,
         icon: CheckCircle2,
-        tab: 'attendance' as AdminTabKey,
+        tab: 'serviceHours' as AdminTabKey,
       },
       {
         label: 'Unread Inquiries',
@@ -173,8 +168,8 @@ export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
       },
     ];
 
-    const recentApps = [...applications]
-      .sort((a, b) => (b.referenceNumber || '').localeCompare(a.referenceNumber || ''))
+    const recentEvents = [...events]
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
       .slice(0, 6);
 
     const recentActivities = [...activities]
@@ -183,7 +178,7 @@ export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
 
     return (
       <div className="space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {metrics.map((m) => {
             const Icon = m.icon;
             return (
@@ -212,30 +207,30 @@ export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
           <div className="bg-white border border-slate-200 rounded-xl p-6">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-heading text-base font-semibold text-[#14213D]">
-                Recent Volunteer Applications
+                Recent & Upcoming Events
               </h3>
               <button
                 type="button"
-                onClick={() => onNavigateTab('volunteers')}
+                onClick={() => onNavigateTab('events')}
                 className="text-xs font-semibold text-[#D71920] hover:underline"
               >
                 Manage All
               </button>
             </div>
-            {recentApps.length === 0 ? (
-              <p className="text-sm text-[#6B7280]">No volunteer applications submitted yet.</p>
+            {recentEvents.length === 0 ? (
+              <p className="text-sm text-[#6B7280]">No unit events created yet.</p>
             ) : (
               <div className="divide-y divide-slate-100">
-                {recentApps.map((app) => (
-                  <div key={app.id} className="py-3 flex items-center justify-between gap-4">
+                {recentEvents.map((evt) => (
+                  <div key={evt.id} className="py-3 flex items-center justify-between gap-4">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#14213D] truncate">{app.fullName}</p>
+                      <p className="text-sm font-semibold text-[#14213D] truncate">{evt.title}</p>
                       <p className="text-xs text-[#6B7280] truncate">
-                        {app.referenceNumber} · {app.department} · {app.semester}
+                        {evt.category} · {evt.date} · {evt.venue}
                       </p>
                     </div>
                     <span className="text-xs font-semibold text-[#14213D] shrink-0">
-                      {app.status}
+                      {evt.registrationStatus}
                     </span>
                   </div>
                 ))}
@@ -309,58 +304,26 @@ export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
 
         <div className="bg-white border border-slate-200 rounded-xl p-6">
           <h3 className="font-heading text-base font-semibold text-[#14213D] mb-4">
-            Application Status Distribution
+            Verified Service Hours by Event
           </h3>
-          {appStatusData.length === 0 ? (
+          {hoursByEvent.length === 0 ? (
             <p className="text-sm text-[#6B7280] py-12 text-center">
-              Application status chart will appear once registrations are submitted.
+              Attendance hours chart will populate once attendance is marked in the Attendance module.
             </p>
           ) : (
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={appStatusData}
-                    dataKey="value"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={90}
-                    label
-                  >
-                    {appStatusData.map((_, idx) => (
-                      <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
-                    ))}
-                  </Pie>
+                <BarChart data={hoursByEvent} margin={{ top: 10, right: 16, left: 0, bottom: 24 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                  <XAxis dataKey="event" tick={{ fontSize: 11, fill: '#252525' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#252525' }} />
                   <Tooltip />
-                </PieChart>
+                  <Bar dataKey="hours" fill="#D71920" radius={[4, 4, 0, 0]} />
+                </BarChart>
               </ResponsiveContainer>
             </div>
           )}
         </div>
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-xl p-6">
-        <h3 className="font-heading text-base font-semibold text-[#14213D] mb-4">
-          Verified Service Hours by Event
-        </h3>
-        {hoursByEvent.length === 0 ? (
-          <p className="text-sm text-[#6B7280] py-12 text-center">
-            Attendance hours chart will populate once attendance is marked in the Attendance module.
-          </p>
-        ) : (
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={hoursByEvent} margin={{ top: 10, right: 16, left: 0, bottom: 24 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis dataKey="event" tick={{ fontSize: 11, fill: '#252525' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#252525' }} />
-                <Tooltip />
-                <Bar dataKey="hours" fill="#D71920" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        )}
       </div>
     </div>
   );

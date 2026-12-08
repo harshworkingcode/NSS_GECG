@@ -13,14 +13,10 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  collection,
   doc,
   getDoc,
-  getDocs,
-  query,
   serverTimestamp,
   setDoc,
-  where,
 } from 'firebase/firestore';
 import {
   auth,
@@ -31,7 +27,7 @@ import {
   OperationType,
 } from './config';
 import { claimInitialSuperAdminAtomic, getInitialSetupLockStatus } from './services';
-import type { UserRole, VolunteerProfile } from '../types/nss';
+import type { UserRole } from '../types/nss';
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes inactivity timeout
 
@@ -50,7 +46,6 @@ interface AuthContextValue {
   customClaimsRole: UserRole | null;
   emailVerified: boolean;
   initialSetupLocked: boolean;
-  volunteerProfile: VolunteerProfile | null;
   loading: boolean;
   authError: string | null;
   sessionNotice: string | null;
@@ -68,7 +63,6 @@ interface AuthContextValue {
   refreshAuthSession: () => Promise<void>;
   logout: (reason?: string) => Promise<void>;
   clearSessionNotice: () => void;
-  refreshVolunteerProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -132,29 +126,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [role, setRole] = useState<UserRole | null>(null);
   const [customClaimsRole, setCustomClaimsRole] = useState<UserRole | null>(null);
   const [initialSetupLocked, setInitialSetupLocked] = useState<boolean>(false);
-  const [volunteerProfile, setVolunteerProfile] = useState<VolunteerProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const idleTimerRef = useRef<number | null>(null);
-
-  const loadVolunteerProfile = async (uid: string, email?: string | null) => {
-    try {
-      const q = query(collection(db, 'volunteers'), where('uid', '==', uid));
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        const d = snap.docs[0];
-        setVolunteerProfile({ id: d.id, ...(d.data() as Omit<VolunteerProfile, 'id'>) });
-        return;
-      }
-      setVolunteerProfile(null);
-    } catch (err) {
-      if (email) {
-        console.warn('Unable to query volunteer profile:', err);
-      }
-      setVolunteerProfile(null);
-    }
-  };
 
   const resolveUserSession = useCallback(async (firebaseUser: User | null) => {
     setLoading(true);
@@ -167,7 +142,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(null);
         setRole(null);
         setCustomClaimsRole(null);
-        setVolunteerProfile(null);
         return;
       }
 
@@ -178,7 +152,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Keep session locked with zero privileges until email verification succeeds
         setRole(null);
         setCustomClaimsRole(null);
-        setVolunteerProfile(null);
         return;
       }
 
@@ -231,7 +204,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       setRole(resolvedRole);
-      await loadVolunteerProfile(firebaseUser.uid, firebaseUser.email);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Authentication initialization error');
     } finally {
@@ -246,7 +218,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setRole(null);
       setCustomClaimsRole(null);
-      setVolunteerProfile(null);
       setAuthError(null);
       if (typeof reason === 'string' && reason.length > 0) {
         setSessionNotice(reason);
@@ -444,11 +415,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await resolveUserSession(auth.currentUser);
   };
 
-  const refreshVolunteerProfile = async () => {
-    if (!user) return;
-    await loadVolunteerProfile(user.uid, user.email);
-  };
-
   const emailVerified = Boolean(user?.emailVerified);
   const isSuperAdmin = emailVerified && role === 'super_admin';
   const isAdmin = emailVerified && (role === 'super_admin' || role === 'admin');
@@ -463,7 +429,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         customClaimsRole,
         emailVerified,
         initialSetupLocked,
-        volunteerProfile,
         loading,
         authError,
         sessionNotice,
@@ -481,7 +446,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         refreshAuthSession,
         logout,
         clearSessionNotice: () => setSessionNotice(null),
-        refreshVolunteerProfile,
       }}
     >
       {children}

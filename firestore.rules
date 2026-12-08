@@ -17,6 +17,10 @@ service cloud.firestore {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidHexKey(key) {
+      return key is string && key.size() == 64 && key.matches('^[a-f0-9]{64}$');
+    }
+
     function isValidEmail(s) {
       return s is string && s.size() >= 5 && s.size() <= 160 && s.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
     }
@@ -122,53 +126,6 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidVolunteerApplication(data) {
-      return data.keys().hasAll([
-          'referenceNumber', 'fullName', 'studentRegNo', 'rollNo', 'department',
-          'semester', 'academicBatch', 'mobile', 'email', 'address',
-          'areasOfInterest', 'motivation', 'consentAccepted', 'status', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'referenceNumber', 'applicantUid', 'fullName', 'studentRegNo', 'rollNo', 'department',
-          'semester', 'academicBatch', 'mobile', 'email', 'address',
-          'areasOfInterest', 'previousExperience', 'motivation', 'profilePictureUrl',
-          'consentAccepted', 'status', 'reviewNotes', 'createdAt', 'updatedAt'
-        ])
-        && isValidId(data.referenceNumber) && data.referenceNumber.size() <= 64
-        && (!('applicantUid' in data) || (data.applicantUid is string && data.applicantUid.size() <= 128))
-        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
-        && data.studentRegNo is string && data.studentRegNo.size() >= 2 && data.studentRegNo.size() <= 60
-        && data.rollNo is string && data.rollNo.size() >= 1 && data.rollNo.size() <= 40
-        && data.department is string && data.department.size() >= 2 && data.department.size() <= 100
-        && data.semester is string && data.semester.size() >= 1 && data.semester.size() <= 30
-        && data.academicBatch is string && data.academicBatch.size() >= 2 && data.academicBatch.size() <= 30
-        && data.mobile is string && data.mobile.size() >= 10 && data.mobile.size() <= 20
-        && isValidEmail(data.email)
-        && data.address is string && data.address.size() >= 5 && data.address.size() <= 400
-        && data.areasOfInterest is list && data.areasOfInterest.size() > 0 && data.areasOfInterest.size() <= 10 && data.areasOfInterest[0] is string
-        && (!('previousExperience' in data) || (data.previousExperience is string && data.previousExperience.size() <= 1000))
-        && data.motivation is string && data.motivation.size() >= 10 && data.motivation.size() <= 1500
-        && (!('profilePictureUrl' in data) || isSafeHttpOrRelativeUrl(data.profilePictureUrl))
-        && data.consentAccepted == true
-        && data.status in ['Pending', 'Under Review', 'Approved', 'Rejected']
-        && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 500))
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidApplicationTracker(data) {
-      return data.keys().hasAll(['referenceNumber', 'applicantInitials', 'department', 'status', 'submittedDate', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['referenceNumber', 'applicantInitials', 'department', 'status', 'reviewNote', 'submittedDate', 'createdAt', 'updatedAt'])
-        && isValidId(data.referenceNumber) && data.referenceNumber.size() <= 64
-        && data.applicantInitials is string && data.applicantInitials.size() >= 1 && data.applicantInitials.size() <= 12
-        && data.department is string && data.department.size() >= 2 && data.department.size() <= 100
-        && data.status in ['Pending', 'Under Review', 'Approved', 'Rejected']
-        && (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 300))
-        && data.submittedDate is string && data.submittedDate.size() <= 40
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
     function isValidVolunteer(data) {
       return data.keys().hasAll([
           'volunteerId', 'fullName', 'studentRegNo', 'rollNo', 'department',
@@ -177,7 +134,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid', 'volunteerId', 'fullName', 'studentRegNo', 'rollNo', 'department',
           'batch', 'semester', 'photoUrl', 'email', 'mobile', 'address',
-          'areasOfInterest', 'membershipStatus', 'joinedDate', 'createdAt', 'updatedAt'
+          'areasOfInterest', 'membershipStatus', 'joinedDate',
+          'hoursAccessKey', 'attendanceHours', 'adjustmentHours', 'eventsAttendedCount', 'verifiedHourRecords',
+          'createdAt', 'updatedAt'
         ])
         && (!('uid' in data) || (data.uid is string && data.uid.size() <= 128))
         && data.volunteerId is string && data.volunteerId.size() <= 40 && data.volunteerId.matches('^NSS-GECG-[0-9]{4}-[0-9]{4}$')
@@ -194,8 +153,114 @@ service cloud.firestore {
         && (!('areasOfInterest' in data) || (data.areasOfInterest is list && data.areasOfInterest.size() <= 10))
         && data.membershipStatus in ['Active', 'Suspended', 'Alumni', 'Inactive']
         && data.joinedDate is string && data.joinedDate.size() <= 40
+        && (!('hoursAccessKey' in data) || data.hoursAccessKey == '' || isValidHexKey(data.hoursAccessKey))
+        && (!('attendanceHours' in data) || (data.attendanceHours is number && data.attendanceHours >= 0 && data.attendanceHours <= 2000))
+        && (!('adjustmentHours' in data) || (data.adjustmentHours is number && data.adjustmentHours >= 0 && data.adjustmentHours <= 1000))
+        && (!('eventsAttendedCount' in data) || (data.eventsAttendedCount is number && data.eventsAttendedCount >= 0 && data.eventsAttendedCount <= 500))
+        && (
+          !('verifiedHourRecords' in data)
+          || (
+            data.verifiedHourRecords is list
+            && data.verifiedHourRecords.size() <= 40
+            && (
+              data.verifiedHourRecords.size() == 0
+              || (
+                data.verifiedHourRecords[0] is map
+                && data.verifiedHourRecords[0].keys().hasAll(['eventTitle', 'eventDate', 'status', 'hoursCredited'])
+                && data.verifiedHourRecords[0].keys().hasOnly(['eventTitle', 'eventDate', 'status', 'hoursCredited'])
+                && data.verifiedHourRecords[0].eventTitle is string && data.verifiedHourRecords[0].eventTitle.size() <= 180
+                && data.verifiedHourRecords[0].eventDate is string && data.verifiedHourRecords[0].eventDate.size() <= 30
+                && data.verifiedHourRecords[0].status in ['Present', 'Absent', 'Excused', 'Adjustment']
+                && data.verifiedHourRecords[0].hoursCredited is number && data.verifiedHourRecords[0].hoursCredited >= 0 && data.verifiedHourRecords[0].hoursCredited <= 1000
+              )
+            )
+          )
+        )
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicVolunteerHours(data) {
+      return data.keys().hasAll([
+          'volunteerId', 'fullName', 'department', 'batch', 'semester',
+          'membershipStatus', 'attendanceHours', 'adjustmentHours', 'totalHours',
+          'pendingHours', 'pendingCount', 'rejectedCount', 'eventsAttendedCount',
+          'lastUpdatedIso', 'records', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'volunteerId', 'fullName', 'department', 'batch', 'semester',
+          'membershipStatus', 'attendanceHours', 'adjustmentHours', 'totalHours',
+          'pendingHours', 'pendingCount', 'rejectedCount', 'eventsAttendedCount',
+          'lastUpdatedIso', 'records', 'updatedAt'
+        ])
+        && data.volunteerId is string && data.volunteerId.size() >= 4 && data.volunteerId.size() <= 40 && data.volunteerId.matches('^[A-Z0-9_\\-]+$')
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 120
+        && data.batch is string && data.batch.size() >= 1 && data.batch.size() <= 30
+        && data.semester is string && data.semester.size() >= 1 && data.semester.size() <= 30
+        && data.membershipStatus in ['Active', 'Suspended', 'Alumni', 'Inactive']
+        && data.attendanceHours is number && data.attendanceHours >= 0 && data.attendanceHours <= 2000
+        && data.adjustmentHours is number && data.adjustmentHours >= 0 && data.adjustmentHours <= 1000
+        && data.totalHours is number && data.totalHours >= 0 && data.totalHours <= 3000
+        && data.pendingHours is number && data.pendingHours >= 0 && data.pendingHours <= 2000
+        && data.pendingCount is number && data.pendingCount >= 0 && data.pendingCount <= 500
+        && data.rejectedCount is number && data.rejectedCount >= 0 && data.rejectedCount <= 500
+        && data.eventsAttendedCount is number && data.eventsAttendedCount >= 0 && data.eventsAttendedCount <= 500
+        && data.lastUpdatedIso is string && data.lastUpdatedIso.size() >= 1 && data.lastUpdatedIso.size() <= 40
+        && data.records is list
+        && data.records.size() <= 100
+        && (
+          data.records.size() == 0
+          || (
+            data.records[0] is map
+            && data.records[0].keys().hasAll(['eventTitle', 'eventCategory', 'eventDate', 'status', 'hoursCredited', 'verificationStatus'])
+            && data.records[0].keys().hasOnly(['eventId', 'eventTitle', 'eventCategory', 'eventDate', 'status', 'hoursCredited', 'verificationStatus'])
+            && (!('eventId' in data.records[0]) || (data.records[0].eventId is string && data.records[0].eventId.size() <= 128))
+            && data.records[0].eventTitle is string && data.records[0].eventTitle.size() <= 180
+            && data.records[0].eventCategory is string && data.records[0].eventCategory.size() <= 80
+            && data.records[0].eventDate is string && data.records[0].eventDate.size() <= 30
+            && data.records[0].status in ['Present', 'Absent', 'Excused', 'Adjustment']
+            && data.records[0].hoursCredited is number && data.records[0].hoursCredited >= 0 && data.records[0].hoursCredited <= 1000
+            && data.records[0].verificationStatus in ['Pending', 'Approved', 'Rejected']
+          )
+        )
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHourAuditLog(data) {
+      return data.keys().hasAll([
+          'targetUid', 'volunteerName', 'action', 'newHours', 'reason',
+          'performedByUid', 'performedByEmail', 'performedByRole', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'targetUid', 'volunteerDocId', 'volunteerId', 'volunteerName',
+          'eventId', 'eventTitle', 'action', 'previousStatus', 'newStatus',
+          'previousHours', 'newHours', 'reason', 'performedByUid',
+          'performedByEmail', 'performedByRole', 'createdAt'
+        ])
+        && data.targetUid is string && data.targetUid.size() > 0 && data.targetUid.size() <= 128
+        && (!('volunteerDocId' in data) || (data.volunteerDocId is string && data.volunteerDocId.size() <= 128))
+        && (!('volunteerId' in data) || (data.volunteerId is string && data.volunteerId.size() <= 60))
+        && data.volunteerName is string && data.volunteerName.size() > 0 && data.volunteerName.size() <= 140
+        && (!('eventId' in data) || (data.eventId is string && data.eventId.size() <= 128))
+        && (!('eventTitle' in data) || (data.eventTitle is string && data.eventTitle.size() <= 200))
+        && data.action in [
+          'ATTENDANCE_RECORDED',
+          'HOURS_APPROVED',
+          'HOURS_REJECTED',
+          'HOURS_CORRECTED',
+          'ADJUSTMENT_UPDATED',
+          'RULES_UPDATED'
+        ]
+        && (!('previousStatus' in data) || (data.previousStatus is string && data.previousStatus.size() <= 40))
+        && (!('newStatus' in data) || (data.newStatus is string && data.newStatus.size() <= 40))
+        && (!('previousHours' in data) || (data.previousHours is number && data.previousHours >= 0 && data.previousHours <= 1000))
+        && data.newHours is number && data.newHours >= 0 && data.newHours <= 1000
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 400
+        && isValidId(data.performedByUid)
+        && data.performedByEmail is string && data.performedByEmail.size() > 0 && data.performedByEmail.size() <= 180
+        && data.performedByRole in ['super_admin', 'admin', 'programme_officer']
+        && data.createdAt is timestamp;
     }
 
     function isValidEvent(data) {
@@ -205,7 +270,8 @@ service cloud.firestore {
           'registrationStatus', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'title', 'titleHi', 'description', 'descriptionHi', 'category', 'coverImage',
+          'title', 'titleHi', 'description', 'descriptionHi', 'category',
+          'activityCategory', 'allocatedHours', 'maxHours', 'coverImage',
           'date', 'startTime', 'endTime', 'venue', 'registrationDeadline', 'registrationCapacity',
           'eligibility', 'organisingTeam', 'instructions', 'publishStatus',
           'registrationStatus', 'reportSummary', 'createdAt', 'updatedAt'
@@ -215,6 +281,9 @@ service cloud.firestore {
         && data.description is string && data.description.size() >= 5 && data.description.size() <= 4000
         && (!('descriptionHi' in data) || (data.descriptionHi is string && data.descriptionHi.size() <= 4500))
         && data.category in ['Upcoming', 'Ongoing', 'Completed']
+        && (!('activityCategory' in data) || (data.activityCategory is string && data.activityCategory.size() <= 80))
+        && (!('allocatedHours' in data) || (data.allocatedHours is number && data.allocatedHours >= 0 && data.allocatedHours <= 120))
+        && (!('maxHours' in data) || (data.maxHours is number && data.maxHours >= 0 && data.maxHours <= 120))
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
         && data.date is string && data.date.size() <= 30
         && data.startTime is string && data.startTime.size() <= 20
@@ -232,32 +301,30 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidEventRegistration(data) {
-      return data.keys().hasAll(['eventId', 'eventTitle', 'uid', 'volunteerName', 'email', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['eventId', 'eventTitle', 'uid', 'volunteerId', 'volunteerName', 'department', 'email', 'status', 'createdAt', 'updatedAt'])
-        && isValidId(data.eventId)
-        && data.eventTitle is string && data.eventTitle.size() <= 180
-        && isValidId(data.uid)
-        && (!('volunteerId' in data) || (data.volunteerId is string && data.volunteerId.size() <= 40))
-        && data.volunteerName is string && data.volunteerName.size() <= 120
-        && (!('department' in data) || (data.department is string && data.department.size() <= 100))
-        && isValidEmail(data.email)
-        && data.status in ['Registered', 'Cancelled']
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
-
     function isValidAttendanceRecord(data) {
       return data.keys().hasAll(['eventId', 'eventTitle', 'eventDate', 'uid', 'volunteerName', 'status', 'hoursCredited', 'markedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['eventId', 'eventTitle', 'eventDate', 'uid', 'volunteerId', 'volunteerName', 'status', 'hoursCredited', 'markedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'eventId', 'eventTitle', 'eventCategory', 'eventDate', 'uid', 'volunteerId',
+          'volunteerName', 'status', 'hoursCredited', 'verificationStatus',
+          'verifiedBy', 'verifiedByName', 'verifiedAt', 'verificationNote',
+          'isCorrected', 'lastCorrectionReason', 'markedBy', 'createdAt', 'updatedAt'
+        ])
         && isValidId(data.eventId)
         && data.eventTitle is string && data.eventTitle.size() <= 180
+        && (!('eventCategory' in data) || (data.eventCategory is string && data.eventCategory.size() <= 80))
         && data.eventDate is string && data.eventDate.size() <= 30
         && isValidId(data.uid)
         && (!('volunteerId' in data) || (data.volunteerId is string && data.volunteerId.size() <= 40))
         && data.volunteerName is string && data.volunteerName.size() <= 120
         && data.status in ['Present', 'Absent', 'Excused']
         && data.hoursCredited is number && data.hoursCredited >= 0 && data.hoursCredited <= 240
+        && (!('verificationStatus' in data) || data.verificationStatus in ['Pending', 'Approved', 'Rejected'])
+        && (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() <= 128))
+        && (!('verifiedByName' in data) || (data.verifiedByName is string && data.verifiedByName.size() <= 160))
+        && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40))
+        && (!('verificationNote' in data) || (data.verificationNote is string && data.verificationNote.size() <= 400))
+        && (!('isCorrected' in data) || data.isCorrected is bool)
+        && (!('lastCorrectionReason' in data) || (data.lastCorrectionReason is string && data.lastCorrectionReason.size() <= 400))
         && data.markedBy is string && data.markedBy.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -478,18 +545,6 @@ service cloud.firestore {
         && data.data is map
         && data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedBy.size() <= 128
         && data.updatedAt is timestamp;
-    }
-
-    function isValidNotification(data) {
-      return data.keys().hasAll(['recipientUid', 'title', 'message', 'read', 'createdAt'])
-        && data.keys().hasOnly(['recipientUid', 'title', 'titleHi', 'message', 'messageHi', 'read', 'createdAt'])
-        && data.recipientUid is string && data.recipientUid.size() > 0 && data.recipientUid.size() <= 128
-        && data.title is string && data.title.size() <= 160
-        && (!('titleHi' in data) || (data.titleHi is string && data.titleHi.size() <= 200))
-        && data.message is string && data.message.size() <= 1000
-        && (!('messageHi' in data) || (data.messageHi is string && data.messageHi.size() <= 1200))
-        && data.read is bool
-        && data.createdAt is timestamp;
     }
 
     function isValidBlogPost(data) {
@@ -731,66 +786,49 @@ service cloud.firestore {
       allow delete: if isValidId(counterId) && isSuperAdmin();
     }
 
+    // Join NSS volunteer application & tracker collections disabled
     match /volunteerApplications/{applicationId} {
-      allow get: if isValidId(applicationId) && (isStaff() || (isVerifiedUser() && existing().applicantUid == request.auth.uid));
-      allow list: if isStaff() || (isVerifiedUser() && resource.data.applicantUid == request.auth.uid);
-      allow create: if isValidId(applicationId)
-        && isValidVolunteerApplication(incoming())
-        && incoming().status == 'Pending'
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (!('applicantUid' in incoming()) || incoming().applicantUid == '' || (isVerifiedUser() && incoming().applicantUid == request.auth.uid))
-        && existsAfter(/databases/$(database)/documents/applicationTrackers/$(incoming().referenceNumber));
-      allow update: if isValidId(applicationId)
-        && isStaff()
-        && isValidVolunteerApplication(incoming())
-        && incoming().createdAt == existing().createdAt
-        && incoming().referenceNumber == existing().referenceNumber
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(applicationId) && isAdmin();
+      allow read, write: if false;
     }
 
     match /applicationTrackers/{referenceNumber} {
-      allow get: if isValidId(referenceNumber);
-      allow list: if isStaff();
-      allow create: if isValidId(referenceNumber)
-        && isValidApplicationTracker(incoming())
-        && incoming().referenceNumber == referenceNumber
-        && incoming().status == 'Pending'
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(referenceNumber)
-        && isStaff()
-        && isValidApplicationTracker(incoming())
-        && incoming().referenceNumber == existing().referenceNumber
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(referenceNumber) && isAdmin();
+      allow read, write: if false;
     }
 
     match /volunteers/{volunteerId} {
-      allow get: if isValidId(volunteerId) && (isStaff() || (isVerifiedUser() && existing().uid == request.auth.uid));
-      allow list: if isStaff() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow get: if isValidId(volunteerId) && isStaff();
+      allow list: if isStaff();
       allow create: if isValidId(volunteerId)
         && isStaff()
         && isValidVolunteer(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(volunteerId)
+        && isStaff()
         && isValidVolunteer(incoming())
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          isStaff()
-          || (
-            isVerifiedUser()
-            && existing().uid == request.auth.uid
-            && existing().membershipStatus == 'Active'
-            && incoming().volunteerId == existing().volunteerId
-            && incoming().membershipStatus == existing().membershipStatus
-            && incoming().diff(existing()).affectedKeys().hasOnly(['mobile', 'address', 'semester', 'photoUrl', 'areasOfInterest', 'updatedAt'])
-          )
-        );
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(volunteerId) && isAdmin();
+    }
+
+    match /volunteerHourLedgers/{accessKey} {
+      allow read, write: if false;
+    }
+
+    match /publicVolunteerHours/{volunteerId} {
+      allow get: if isValidId(volunteerId) && volunteerId.size() >= 4 && volunteerId.size() <= 40 && volunteerId.matches('^[A-Z0-9_\\-]+$');
+      allow list: if isStaff();
+      allow create: if isValidId(volunteerId)
+        && isStaff()
+        && isValidPublicVolunteerHours(incoming())
+        && incoming().volunteerId == volunteerId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(volunteerId)
+        && isStaff()
+        && isValidPublicVolunteerHours(incoming())
+        && incoming().volunteerId == existing().volunteerId
+        && incoming().volunteerId == volunteerId
+        && incoming().updatedAt == request.time;
       allow delete: if isValidId(volunteerId) && isAdmin();
     }
 
@@ -811,44 +849,19 @@ service cloud.firestore {
     }
 
     match /eventRegistrations/{regId} {
-      allow get: if isValidId(regId) && (isStaff() || (isVerifiedUser() && existing().uid == request.auth.uid));
-      allow list: if isStaff() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
-      allow create: if isValidId(regId)
-        && isVerifiedUser()
-        && isValidEventRegistration(incoming())
-        && incoming().uid == request.auth.uid
-        && regId == (incoming().eventId + '_' + request.auth.uid)
-        && incoming().status == 'Registered'
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && exists(/databases/$(database)/documents/events/$(incoming().eventId));
-      allow update: if isValidId(regId)
-        && isValidEventRegistration(incoming())
-        && incoming().createdAt == existing().createdAt
-        && incoming().eventId == existing().eventId
-        && incoming().uid == existing().uid
-        && incoming().updatedAt == request.time
-        && (
-          isStaff()
-          || (
-            isVerifiedUser()
-            && existing().uid == request.auth.uid
-            && (
-              (existing().status == 'Registered' && incoming().status == 'Cancelled')
-              || (existing().status == 'Cancelled' && incoming().status == 'Registered')
-            )
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-          )
-        );
+      allow get: if isValidId(regId) && isStaff();
+      allow list: if isStaff();
+      allow create, update: if false;
       allow delete: if isValidId(regId) && isAdmin();
     }
 
     match /attendance/{attId} {
-      allow get: if isValidId(attId) && (isStaff() || (isVerifiedUser() && existing().uid == request.auth.uid));
-      allow list: if isStaff() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow get: if isValidId(attId) && isStaff();
+      allow list: if isStaff();
       allow create: if isValidId(attId)
         && isStaff()
         && isValidAttendanceRecord(incoming())
+        && attId == (incoming().eventId + '_' + incoming().uid)
         && exists(/databases/$(database)/documents/events/$(incoming().eventId))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -860,6 +873,17 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(attId) && isAdmin();
+    }
+
+    match /hourAuditLogs/{auditId} {
+      allow get: if isValidId(auditId) && isStaff();
+      allow list: if isStaff();
+      allow create: if isValidId(auditId)
+        && isStaff()
+        && isValidHourAuditLog(incoming())
+        && incoming().performedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
 
     match /activities/{activityId} {
@@ -974,8 +998,8 @@ service cloud.firestore {
     }
 
     match /certificates/{certificateId} {
-      allow get: if isValidId(certificateId) && (isStaff() || (isVerifiedUser() && existing().uid == request.auth.uid));
-      allow list: if isStaff() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow get: if isValidId(certificateId) && isStaff();
+      allow list: if isStaff();
       allow create: if isValidId(certificateId)
         && isStaff()
         && isValidCertificate(incoming())
@@ -1035,27 +1059,15 @@ service cloud.firestore {
       allow get: if isValidId(docId);
       allow list: if true;
       allow create, update: if isValidId(docId)
-        && isStaff()
         && isValidSiteContent(incoming())
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(docId) && isAdmin();
+        && incoming().updatedAt == request.time
+        && (docId == 'serviceHoursRules' ? isSuperAdmin() : isStaff());
+      allow delete: if isValidId(docId) && (docId == 'serviceHoursRules' ? isSuperAdmin() : isAdmin());
     }
 
+    // Volunteer portal notifications disabled
     match /notifications/{notifId} {
-      allow get: if isValidId(notifId) && (isStaff() || (isVerifiedUser() && (existing().recipientUid == request.auth.uid || existing().recipientUid == 'ALL')));
-      allow list: if isStaff() || (isVerifiedUser() && (resource.data.recipientUid == request.auth.uid || resource.data.recipientUid == 'ALL'));
-      allow create: if isValidId(notifId)
-        && isStaff()
-        && isValidNotification(incoming())
-        && incoming().createdAt == request.time;
-      allow update: if isValidId(notifId)
-        && isValidNotification(incoming())
-        && incoming().createdAt == existing().createdAt
-        && (
-          isStaff()
-          || (isVerifiedUser() && existing().recipientUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
-        );
-      allow delete: if isValidId(notifId) && isAdmin();
+      allow read, write: if false;
     }
 
     match /blogPosts/{postId} {

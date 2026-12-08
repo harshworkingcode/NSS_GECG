@@ -13,23 +13,23 @@ import {
 describe('SlidingWindowRateLimiter', () => {
   it('allows up to maxRequests inside window and blocks the next with Retry-After', () => {
     const limiter = new SlidingWindowRateLimiter();
-    const policy = RATE_LIMIT_POLICIES.register; // max 5 per 15m
+    const policy = RATE_LIMIT_POLICIES.blood_donor; // max 5 per 15m
     const base = 1_700_000_000_000;
 
     for (let i = 0; i < policy.maxRequests; i += 1) {
-      const res = limiter.checkAndRecord('127.0.0.1:register', policy.maxRequests, policy.windowMs, base + i * 100);
+      const res = limiter.checkAndRecord('127.0.0.1:blood_donor', policy.maxRequests, policy.windowMs, base + i * 100);
       assert.equal(res.allowed, true);
       assert.equal(res.remaining, policy.maxRequests - (i + 1));
     }
 
-    const blocked = limiter.checkAndRecord('127.0.0.1:register', policy.maxRequests, policy.windowMs, base + 1000);
+    const blocked = limiter.checkAndRecord('127.0.0.1:blood_donor', policy.maxRequests, policy.windowMs, base + 1000);
     assert.equal(blocked.allowed, false);
     assert.equal(blocked.remaining, 0);
     assert.ok(blocked.retryAfterSeconds >= 1);
 
     // After the window expires, requests are allowed again
     const afterWindow = limiter.checkAndRecord(
-      '127.0.0.1:register',
+      '127.0.0.1:blood_donor',
       policy.maxRequests,
       policy.windowMs,
       base + policy.windowMs + 100
@@ -62,6 +62,14 @@ describe('SlidingWindowRateLimiter', () => {
 
     const loginPolicy = RATE_LIMIT_POLICIES.admin_login;
     assert.ok(loginPolicy.maxRequests >= 5 && loginPolicy.maxRequests <= 20);
+
+    const hoursActionPolicy = RATE_LIMIT_POLICIES.hours_action;
+    assert.equal(hoursActionPolicy.maxRequests, 40);
+    assert.equal(hoursActionPolicy.windowMs, 15 * 60 * 1000);
+
+    const lookupHoursPolicy = RATE_LIMIT_POLICIES.lookup_hours;
+    assert.equal(lookupHoursPolicy.maxRequests, 25);
+    assert.equal(lookupHoursPolicy.windowMs, 5 * 60 * 1000);
   });
 });
 

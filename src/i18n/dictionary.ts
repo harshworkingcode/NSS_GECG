@@ -33,10 +33,8 @@ export interface TranslationDictionary {
     achievements: string;
     verifyCertificate: string;
     contact: string;
-    joinNss: string;
-    volunteerPortal: string;
+    myHours: string;
     adminDashboard: string;
-    signIn: string;
     signOut: string;
     menu: string;
     openMenu: string;
@@ -53,7 +51,6 @@ export interface TranslationDictionary {
     mottoLabel: string;
     subtitle: string;
     exploreCta: string;
-    joinCta: string;
     verifyCta: string;
   };
   stats: {
@@ -185,11 +182,8 @@ export interface TranslationDictionary {
     ongoing: string;
     completed: string;
     allEvents: string;
-    registerNow: string;
-    registered: string;
-    cancelRegistration: string;
+    openNotice: string;
     registrationClosed: string;
-    signInToRegister: string;
     venue: string;
     deadline: string;
     capacity: string;
@@ -198,8 +192,6 @@ export interface TranslationDictionary {
     calendarView: string;
     listView: string;
     emptyState: string;
-    registrationSuccess: string;
-    cancelSuccess: string;
   };
   gallery: {
     pageTitle: string;
@@ -228,60 +220,49 @@ export interface TranslationDictionary {
     downloadPdf: string;
     emptyState: string;
   };
-  register: {
+  myHours: {
     pageTitle: string;
     pageSubtitle: string;
-    formSectionTitle: string;
-    trackSectionTitle: string;
-    trackPlaceholder: string;
-    trackButton: string;
-    trackNotFound: string;
-    fullName: string;
-    studentRegNo: string;
-    rollNo: string;
-    department: string;
-    semester: string;
-    academicBatch: string;
-    mobile: string;
-    email: string;
-    address: string;
-    areasOfInterest: string;
-    previousExperience: string;
-    motivation: string;
-    profilePictureUrl: string;
-    consentText: string;
-    submitButton: string;
-    submitting: string;
-    successTitle: string;
-    successRefLabel: string;
-    successInstruction: string;
-  };
-  portal: {
-    pageTitle: string;
-    signInPromptTitle: string;
-    signInPromptBody: string;
-    signInWithGoogle: string;
-    welcomePrefix: string;
+    staffNoticeTitle: string;
+    staffNoticeBody: string;
+    openAdminConsole: string;
+    officeRecordsTitle: string;
+    officeRecordsBody: string;
+    verifyCardDesc: string;
+    contactCardDesc: string;
+    eventsCardDesc: string;
+    targetConfiguredTitle: string;
+    privacyNote: string;
+    modalTitle: string;
+    modalSubtitle: string;
+    idInputLabel: string;
+    idInputPlaceholder: string;
+    enterButton: string;
+    checking: string;
+    invalidIdError: string;
+    notFoundError: string;
+    enterIdTrigger: string;
+    checkAnotherId: string;
+    summaryApproved: string;
+    summaryEventHours: string;
+    summaryAdjustments: string;
+    summaryPending: string;
+    eventsParticipated: string;
+    lastUpdatedLabel: string;
+    downloadPdf: string;
+    yearlyBreakdown: string;
+    monthlyBreakdown: string;
+    historyTitle: string;
+    filterAllYears: string;
+    filterAllCategories: string;
+    filterAllStatuses: string;
+    resetFilters: string;
+    pendingNote: string;
+    noRecordsInFilter: string;
+    batchSemesterLabel: string;
+    departmentLabel: string;
+    statusLabel: string;
     volunteerIdLabel: string;
-    membershipStatus: string;
-    profileCompletion: string;
-    pendingApprovalTitle: string;
-    pendingApprovalBody: string;
-    tabs: {
-      overview: string;
-      profile: string;
-      events: string;
-      attendance: string;
-      certificates: string;
-      notifications: string;
-    };
-    editProfileTitle: string;
-    saveProfile: string;
-    profileSaved: string;
-    downloadCertificate: string;
-    totalHours: string;
-    eventsAttended: string;
-    certificatesEarned: string;
   };
   verify: {
     pageTitle: string;
@@ -357,6 +338,8 @@ export interface TranslationDictionary {
     getDirections: string;
     openInMaps: string;
     essentialLinks: string;
+    followUs: string;
+    whatsappOnly: string;
   };
   common: {
     loading: string;
@@ -388,8 +371,6 @@ export interface TranslationDictionary {
   communityHub: {
     pageTitle: string;
     pageSubtitle: string;
-    joinCardTitle: string;
-    joinCardDesc: string;
     portalCardTitle: string;
     portalCardDesc: string;
     bloodCardTitle: string;
@@ -522,10 +503,8 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       achievements: 'Achievements',
       verifyCertificate: 'Verify Certificate',
       contact: 'Contact',
-      joinNss: 'Join NSS',
-      volunteerPortal: 'Volunteer Portal',
+      myHours: 'My Hours',
       adminDashboard: 'Admin Console',
-      signIn: 'Volunteer Login',
       signOut: 'Sign Out',
       menu: 'Menu',
       openMenu: 'Open navigation menu',
@@ -543,7 +522,6 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       subtitle:
         'Empowering engineering youth through structured community engagement, rural literacy, campus sustainability, and selfless civic service.',
       exploreCta: 'Explore Activities',
-      joinCta: 'Join NSS',
       verifyCta: 'Verify Certificate',
     },
     stats: {
@@ -615,10 +593,10 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       viewAllNotices: 'All Notices',
       achievementsHeading: 'Awards & Recognitions',
       viewAllAchievements: 'All Achievements',
-      ctaHeadline: 'Be the Change. Serve the Nation.',
+      ctaHeadline: 'Serving Society With Engineering Empathy.',
       ctaBody:
-        'Join the NSS unit at Government Engineering College Godda to contribute to literacy, environmental conservation, public health, and rural development across Jharkhand.',
-      ctaButton: 'Become an NSS Volunteer',
+        'Explore verified NSS activities, community outreach drives, and public service programmes across Government Engineering College Godda and Jharkhand.',
+      ctaButton: 'Explore Events',
       noActivitiesYet: 'No published activity reports yet. Unit administrators can publish activities from the dashboard.',
       noEventsYet: 'No upcoming events scheduled at the moment. Check back soon or explore completed camps.',
       noNoticesYet: 'No active circulars or notices published yet.',
@@ -708,27 +686,22 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       downloadReport: 'Download Activity Report',
     },
     events: {
-      pageTitle: 'Events & Registrations',
-      pageSubtitle: 'Register for upcoming NSS programmes, inspect schedules, and review completed event reports.',
+      pageTitle: 'Events & Schedules',
+      pageSubtitle: 'Explore upcoming NSS programmes, inspect camp schedules, and review completed event reports.',
       upcoming: 'Upcoming',
       ongoing: 'Ongoing',
       completed: 'Completed',
       allEvents: 'All Events',
-      registerNow: 'Register for Event',
-      registered: 'Registered',
-      cancelRegistration: 'Cancel Registration',
-      registrationClosed: 'Registration Closed',
-      signInToRegister: 'Sign in as Volunteer to Register',
+      openNotice: 'Schedule Open · Contact Unit Office',
+      registrationClosed: 'Schedule Closed',
       venue: 'Venue',
-      deadline: 'Registration Deadline',
+      deadline: 'Reporting Deadline',
       capacity: 'Capacity',
       eligibility: 'Eligibility',
       instructions: 'Participant Instructions',
       calendarView: 'Calendar View',
       listView: 'List View',
       emptyState: 'No events found in this category.',
-      registrationSuccess: 'Your event registration is confirmed.',
-      cancelSuccess: 'Your event registration has been cancelled.',
     },
     gallery: {
       pageTitle: 'Digital Gallery',
@@ -757,62 +730,54 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       downloadPdf: 'Download Attachment',
       emptyState: 'No published notices match your search.',
     },
-    register: {
-      pageTitle: 'NSS Volunteer Registration',
-      pageSubtitle: 'Apply to join the National Service Scheme unit at Government Engineering College Godda.',
-      formSectionTitle: 'Student Application Form',
-      trackSectionTitle: 'Track Application Status',
-      trackPlaceholder: 'Enter Reference Number (e.g. NSS-APP-2026-...)',
-      trackButton: 'Check Status',
-      trackNotFound: 'No application found with that reference number. Please verify and try again.',
-      fullName: 'Full Name',
-      studentRegNo: 'University / Student Registration Number',
-      rollNo: 'College Roll Number',
-      department: 'Department',
-      semester: 'Current Semester',
-      academicBatch: 'Academic Batch',
-      mobile: 'Mobile Number',
-      email: 'Email Address',
-      address: 'Residential / Hostel Address',
-      areasOfInterest: 'Areas of Service Interest',
-      previousExperience: 'Previous Volunteering Experience (Optional)',
-      motivation: 'Motivation to Join NSS',
-      profilePictureUrl: 'Profile Photo URL (Optional)',
-      consentText:
-        'I declare that the information submitted is true and I agree to abide by the discipline, code of conduct, and community service objectives of NSS GEC Godda.',
-      submitButton: 'Submit Volunteer Application',
-      submitting: 'Submitting Application...',
-      successTitle: 'Application Submitted Successfully',
-      successRefLabel: 'Your Application Reference Number',
-      successInstruction: 'Save this reference number to check your review status below. Approved applicants are issued an official Volunteer ID and portal activation.',
-    },
-    portal: {
-      pageTitle: 'Volunteer Portal',
-      signInPromptTitle: 'Volunteer Account Sign-In',
-      signInPromptBody: 'Sign in securely with your institutional or registered Google account to access your Volunteer ID, event registrations, attendance hours, and downloadable certificates.',
-      signInWithGoogle: 'Sign in with Google',
-      welcomePrefix: 'Welcome,',
-      volunteerIdLabel: 'Official Volunteer ID',
-      membershipStatus: 'Membership Status',
-      profileCompletion: 'Profile Completion',
-      pendingApprovalTitle: 'Volunteer Profile Pending Approval',
-      pendingApprovalBody:
-        'Your Google account is signed in, but an active NSS Volunteer ID has not yet been linked to your email. If you have applied, track your application or contact the NSS GEC Godda unit office.',
-      tabs: {
-        overview: 'Overview',
-        profile: 'My Profile',
-        events: 'Events & Registrations',
-        attendance: 'Attendance Records',
-        certificates: 'My Certificates',
-        notifications: 'Notifications',
-      },
-      editProfileTitle: 'Edit Permitted Profile Details',
-      saveProfile: 'Save Changes',
-      profileSaved: 'Profile updated successfully.',
-      downloadCertificate: 'Download PDF Certificate',
-      totalHours: 'Verified Service Hours',
-      eventsAttended: 'Events Attended',
-      certificatesEarned: 'Certificates Issued',
+    myHours: {
+      pageTitle: 'NSS Service Hours',
+      pageSubtitle:
+        'Check your verified NSS GEC Godda community service hours using your official Unique Volunteer ID.',
+      staffNoticeTitle: 'Administrative Account Signed In',
+      staffNoticeBody:
+        'You are signed in with a unit staff account. Use the Admin Console to verify attendance, approve service hours, and export statements.',
+      openAdminConsole: 'Open Service Hours Console',
+      officeRecordsTitle: 'Officer-Managed Service Hours & Statements',
+      officeRecordsBody:
+        'NSS community service hours for regular activities, special camps, and adjustments are maintained and verified by authorized NSS Programme Officers. Enter your Unique Volunteer ID to view your verified record, or use the quick links below.',
+      verifyCardDesc: 'Check authenticity of any issued NSS GEC Godda certificate using its unique certificate ID.',
+      contactCardDesc: 'Contact NSS Programme Officers or unit coordinators for official hours statement requests.',
+      eventsCardDesc: 'Browse upcoming NSS programmes, camp schedules, and completed community service reports.',
+      targetConfiguredTitle: 'Configured Unit Targets & Milestones',
+      privacyNote:
+        'Privacy protection active — personal contact details (email, mobile, address, registration number) are never exposed on the public hours lookup.',
+      modalTitle: 'Check Your NSS Service Hours',
+      modalSubtitle:
+        'Enter your Unique NSS Volunteer ID issued by NSS GEC Godda and press Enter to view your service hours.',
+      idInputLabel: 'Unique NSS Volunteer ID',
+      idInputPlaceholder: 'e.g. NSS-GECG-2026-0001',
+      enterButton: 'Enter & View Hours',
+      checking: 'Checking hours ledger...',
+      invalidIdError: 'Please enter a valid Unique Volunteer ID (e.g. NSS-GECG-2026-0001).',
+      notFoundError: 'No verified NSS hours record was found for that Volunteer ID. Contact your Programme Officer if your ID has not been synced yet.',
+      enterIdTrigger: 'Enter Unique Volunteer ID',
+      checkAnotherId: 'Check Another ID',
+      summaryApproved: 'Total Approved Hours',
+      summaryEventHours: 'Approved Event Hours',
+      summaryAdjustments: 'Prior / Camp Adjustments',
+      summaryPending: 'Pending Officer Approval',
+      eventsParticipated: 'Approved Events',
+      lastUpdatedLabel: 'Last Updated',
+      downloadPdf: 'Download Statement (PDF)',
+      yearlyBreakdown: 'Yearly Service Breakdown',
+      monthlyBreakdown: 'Recent Monthly Breakdown',
+      historyTitle: 'Event-Wise Service Hours History',
+      filterAllYears: 'All Years',
+      filterAllCategories: 'All Categories',
+      filterAllStatuses: 'All Statuses',
+      resetFilters: 'Reset Filters',
+      pendingNote: 'Pending verification records remain strictly excluded from your approved hours total until confirmed by an officer.',
+      noRecordsInFilter: 'No service hours entries match your active filters.',
+      batchSemesterLabel: 'Batch / Semester',
+      departmentLabel: 'Department',
+      statusLabel: 'Membership',
+      volunteerIdLabel: 'Volunteer ID',
     },
     verify: {
       pageTitle: 'Certificate Verification Portal',
@@ -886,7 +851,7 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
     footer: {
       quickLinks: 'Quick Links',
       portalLinks: 'Portals & Services',
-      contactInfo: 'Institutional Contact',
+      contactInfo: 'Contact Info',
       privacyPolicy: 'Privacy Policy',
       termsConditions: 'Terms & Conditions',
       copyright: '© 2026 NSS Government Engineering College Godda. All rights reserved.',
@@ -894,6 +859,8 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       getDirections: 'Get Directions',
       openInMaps: 'Open in Google Maps',
       essentialLinks: 'Essential Links',
+      followUs: 'Follow Us',
+      whatsappOnly: 'WhatsApp Only',
     },
     common: {
       loading: 'Loading...',
@@ -923,12 +890,10 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       teamTab: 'Leadership & Team',
     },
     communityHub: {
-      pageTitle: 'Community & Volunteer Hub',
-      pageSubtitle: 'Enroll as an NSS GEC Godda volunteer, access your member workspace, or support blood donation outreach.',
-      joinCardTitle: 'Volunteer Registration',
-      joinCardDesc: 'Submit your student volunteer application and track review progress with your reference ID.',
-      portalCardTitle: 'Volunteer Portal',
-      portalCardDesc: 'Sign in with Google to view your Volunteer ID, attendance hours, event registrations, and certificates.',
+      pageTitle: 'Community & Outreach Hub',
+      pageSubtitle: 'Explore NSS GEC Godda community drives, scheduled events, or support campus and regional blood donation outreach.',
+      portalCardTitle: 'Events & Camp Schedules',
+      portalCardDesc: 'Browse upcoming NSS programmes, special camp schedules, venues, and completed service reports.',
       bloodCardTitle: 'Blood Donation Cell',
       bloodCardDesc: 'Read donor guidelines, inspect upcoming camps, and submit a confidential donor pledge.',
       outreachTitle: 'Campus & Village Outreach',
@@ -1006,7 +971,7 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       trackOrderButton: 'Track Order',
       orderNotFound: 'No order found matching that Order Number.',
       orderConfirmedTitle: 'Order Recorded Successfully',
-      orderConfirmedNote: 'Save your Order Number to track fulfillment status below or from your Volunteer Portal.',
+      orderConfirmedNote: 'Save your Order Number to track fulfillment status below anytime.',
       backToStore: 'Back to Merchandise Store',
       emptyState: 'No merchandise items are currently listed in this category.',
       customerName: 'Recipient Full Name',
@@ -1057,10 +1022,8 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       achievements: 'उपलब्धियाँ',
       verifyCertificate: 'प्रमाणपत्र सत्यापन',
       contact: 'संपर्क',
-      joinNss: 'एनएसएस से जुड़ें',
-      volunteerPortal: 'स्वयंसेवक पोर्टल',
+      myHours: 'मेरे घंटे',
       adminDashboard: 'एडमिन डैशबोर्ड',
-      signIn: 'स्वयंसेवक लॉगिन',
       signOut: 'लॉग आउट',
       menu: 'मेनू',
       openMenu: 'नेविगेशन मेनू खोलें',
@@ -1078,7 +1041,6 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       subtitle:
         'सामुदायिक सहभागिता, ग्रामीण साक्षरता, परिसर हरियाली और निःस्वार्थ समाज सेवा के माध्यम से अभियांत्रिकी युवाओं का सशक्तिकरण।',
       exploreCta: 'गतिविधियाँ देखें',
-      joinCta: 'एनएसएस से जुड़ें',
       verifyCta: 'प्रमाणपत्र सत्यापित करें',
     },
     stats: {
@@ -1150,10 +1112,10 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       viewAllNotices: 'सभी सूचनाएँ',
       achievementsHeading: 'पुरस्कार एवं सम्मान',
       viewAllAchievements: 'सभी उपलब्धियाँ',
-      ctaHeadline: 'परिवर्तन के वाहक बनें। राष्ट्र की सेवा करें।',
+      ctaHeadline: 'समाज सेवा और सामुदायिक उत्थान के प्रति समर्पित।',
       ctaBody:
-        'साक्षरता, पर्यावरण संरक्षण, जन-स्वास्थ्य और झारखंड में ग्रामीण विकास में योगदान देने के लिए राजकीय अभियंत्रण महाविद्यालय गोड्डा की एनएसएस इकाई से जुड़ें।',
-      ctaButton: 'एनएसएस स्वयंसेवक बनें',
+        'राजकीय अभियंत्रण महाविद्यालय गोड्डा की एनएसएस इकाई द्वारा संचालित साक्षरता, पर्यावरण संरक्षण, जन-स्वास्थ्य और ग्रामीण विकास गतिविधियों को देखें।',
+      ctaButton: 'कार्यक्रम देखें',
       noActivitiesYet: 'अभी कोई प्रकाशित गतिविधि रिपोर्ट उपलब्ध नहीं है।',
       noEventsYet: 'वर्तमान में कोई आगामी कार्यक्रम निर्धारित नहीं है।',
       noNoticesYet: 'अभी कोई सक्रिय सूचना या परिपत्र प्रकाशित नहीं है।',
@@ -1243,17 +1205,14 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       downloadReport: 'प्रतिवेदन डाउनलोड करें',
     },
     events: {
-      pageTitle: 'कार्यक्रम एवं पंजीकरण',
-      pageSubtitle: 'आगामी एनएसएस कार्यक्रमों के लिए पंजीकरण करें और पूर्ण हुए कार्यक्रमों के विवरण देखें।',
+      pageTitle: 'कार्यक्रम एवं अनुसूची',
+      pageSubtitle: 'आगामी एनएसएस कार्यक्रमों की समय-सारणी, शिविर विवरण और पूर्ण हुए कार्यक्रमों के प्रतिवेदन देखें।',
       upcoming: 'आगामी',
       ongoing: 'चल रहे',
       completed: 'पूर्ण',
       allEvents: 'सभी कार्यक्रम',
-      registerNow: 'कार्यक्रम में पंजीकरण करें',
-      registered: 'पंजीकृत',
-      cancelRegistration: 'पंजीकरण रद्द करें',
-      registrationClosed: 'पंजीकरण बंद',
-      signInToRegister: 'पंजीकरण के लिए स्वयंसेवक लॉगिन करें',
+      openNotice: 'अनुसूची सक्रिय · इकाई कार्यालय से संपर्क करें',
+      registrationClosed: 'अनुसूची बंद',
       venue: 'स्थान',
       deadline: 'अंतिम तिथि',
       capacity: 'क्षमता',
@@ -1262,8 +1221,6 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       calendarView: 'कैलेंडर दृश्य',
       listView: 'सूची दृश्य',
       emptyState: 'इस श्रेणी में कोई कार्यक्रम उपलब्ध नहीं है।',
-      registrationSuccess: 'आपका कार्यक्रम पंजीकरण सफलतापूर्वक हो गया है।',
-      cancelSuccess: 'आपका कार्यक्रम पंजीकरण रद्द कर दिया गया है।',
     },
     gallery: {
       pageTitle: 'डिजिटल गैलरी',
@@ -1292,62 +1249,54 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       downloadPdf: 'दस्तावेज़ डाउनलोड करें',
       emptyState: 'आपकी खोज के अनुसार कोई सूचना नहीं मिली।',
     },
-    register: {
-      pageTitle: 'एनएसएस स्वयंसेवक पंजीकरण',
-      pageSubtitle: 'राजकीय अभियंत्रण महाविद्यालय गोड्डा की राष्ट्रीय सेवा योजना इकाई में शामिल होने के लिए आवेदन करें।',
-      formSectionTitle: 'छात्र आवेदन पत्र',
-      trackSectionTitle: 'आवेदन स्थिति की जाँच करें',
-      trackPlaceholder: 'संदर्भ संख्या दर्ज करें (जैसे NSS-APP-2026-...)',
-      trackButton: 'स्थिति देखें',
-      trackNotFound: 'इस संदर्भ संख्या का कोई आवेदन नहीं मिला। कृपया पुनः जाँचें।',
-      fullName: 'पूरा नाम',
-      studentRegNo: 'विश्वविद्यालय / छात्र पंजीकरण संख्या',
-      rollNo: 'महाविद्यालय रोल नंबर',
-      department: 'विभाग',
-      semester: 'वर्तमान सेमेस्टर',
-      academicBatch: 'शैक्षणिक सत्र (बैच)',
-      mobile: 'मोबाइल नंबर',
-      email: 'ईमेल पता',
-      address: 'आवासीय / छात्रावास पता',
-      areasOfInterest: 'सेवा रुचि के क्षेत्र',
-      previousExperience: 'पूर्व स्वयंसेवा अनुभव (वैकल्पिक)',
-      motivation: 'एनएसएस से जुड़ने की प्रेरणा',
-      profilePictureUrl: 'प्रोफ़ाइल फ़ोटो यूआरएल (वैकल्पिक)',
-      consentText:
-        'मैं घोषणा करता/करती हूँ कि दी गई जानकारी सत्य है और मैं एनएसएस जीईसी गोड्डा के अनुशासन तथा समाज सेवा उद्देश्यों का पालन करूँगा/करूँगी।',
-      submitButton: 'स्वयंसेवक आवेदन जमा करें',
-      submitting: 'आवेदन जमा हो रहा है...',
-      successTitle: 'आवेदन सफलतापूर्वक जमा हो गया',
-      successRefLabel: 'आपकी आवेदन संदर्भ संख्या',
-      successInstruction: 'नीचे स्थिति की जाँच करने के लिए इस संदर्भ संख्या को सुरक्षित रखें। स्वीकृति के पश्चात आधिकारिक स्वयंसेवक आईडी जारी की जाएगी।',
-    },
-    portal: {
-      pageTitle: 'स्वयंसेवक पोर्टल',
-      signInPromptTitle: 'स्वयंसेवक खाता लॉगिन',
-      signInPromptBody: 'अपनी स्वयंसेवक आईडी, कार्यक्रम पंजीकरण, उपस्थिति घंटे और प्रमाणपत्र देखने के लिए अपने Google खाते से सुरक्षित लॉगिन करें।',
-      signInWithGoogle: 'Google से लॉगिन करें',
-      welcomePrefix: 'स्वागत है,',
-      volunteerIdLabel: 'आधिकारिक स्वयंसेवक आईडी',
-      membershipStatus: 'सदस्यता स्थिति',
-      profileCompletion: 'प्रोफ़ाइल पूर्णता',
-      pendingApprovalTitle: 'स्वयंसेवक प्रोफ़ाइल स्वीकृति लंबित है',
-      pendingApprovalBody:
-        'आपका Google खाता लॉगिन है, परंतु अभी तक आपके ईमेल से कोई सक्रिय एनएसएस स्वयंसेवक आईडी संबद्ध नहीं है।',
-      tabs: {
-        overview: 'सारांश',
-        profile: 'मेरी प्रोफ़ाइल',
-        events: 'कार्यक्रम एवं पंजीकरण',
-        attendance: 'उपस्थिति अभिलेख',
-        certificates: 'मेरे प्रमाणपत्र',
-        notifications: 'सूचनाएँ',
-      },
-      editProfileTitle: 'अनुमत प्रोफ़ाइल विवरण संपादित करें',
-      saveProfile: 'परिवर्तन सहेजें',
-      profileSaved: 'प्रोफ़ाइल सफलतापूर्वक अद्यतन हो गई।',
-      downloadCertificate: 'पीडीएफ प्रमाणपत्र डाउनलोड करें',
-      totalHours: 'सत्यापित सेवा घंटे',
-      eventsAttended: 'उपस्थित कार्यक्रम',
-      certificatesEarned: 'जारी प्रमाणपत्र',
+    myHours: {
+      pageTitle: 'एनएसएस सेवा घंटे',
+      pageSubtitle:
+        'अपनी आधिकारिक विशिष्ट स्वयंसेवक आईडी (Unique Volunteer ID) दर्ज करके अपने सत्यापित एनएसएस जीईसी गोड्डा सेवा घंटे देखें।',
+      staffNoticeTitle: 'प्रशासनिक खाता लॉगिन',
+      staffNoticeBody:
+        'आप स्टाफ खाते से लॉगिन हैं। उपस्थिति दर्ज करने, सेवा घंटे स्वीकृत करने और विवरण निर्यात करने के लिए एडमिन कंसोल का उपयोग करें।',
+      openAdminConsole: 'सेवा घंटे कंसोल खोलें',
+      officeRecordsTitle: 'अधिकारी-प्रबंधित सेवा घंटे एवं आधिकारिक विवरण',
+      officeRecordsBody:
+        'नियमित गतिविधियों और विशेष शिविरों के एनएसएस सेवा घंटे अधिकृत एनएसएस कार्यक्रम अधिकारियों द्वारा दर्ज एवं सत्यापित किए जाते हैं। अपना रिकॉर्ड देखने के लिए अपनी विशिष्ट स्वयंसेवक आईडी दर्ज करें।',
+      verifyCardDesc: 'अद्वितीय प्रमाणपत्र आईडी का उपयोग करके एनएसएस जीईसी गोड्डा प्रमाणपत्र की प्रामाणिकता जाँचें।',
+      contactCardDesc: 'आधिकारिक सेवा घंटे विवरण प्राप्त करने के लिए एनएसएस इकाई कार्यालय से संपर्क करें।',
+      eventsCardDesc: 'आगामी एनएसएस कार्यक्रमों, शिविर अनुसूची और पूर्ण सेवा प्रतिवेदनों को देखें।',
+      targetConfiguredTitle: 'इकाई निर्धारित लक्ष्य एवं माइलस्टोन',
+      privacyNote:
+        'गोपनीयता सुरक्षा सक्रिय — सार्वजनिक सेवा घंटे जांच में कभी भी व्यक्तिगत ईमेल, मोबाइल नंबर, पता या पंजीकरण संख्या प्रदर्शित नहीं की जाती है।',
+      modalTitle: 'अपने एनएसएस सेवा घंटे देखें',
+      modalSubtitle:
+        'एनएसएस जीईसी गोड्डा द्वारा जारी अपनी विशिष्ट स्वयंसेवक आईडी दर्ज करें और सेवा घंटे देखने के लिए Enter दबाएँ।',
+      idInputLabel: 'विशिष्ट एनएसएस स्वयंसेवक आईडी',
+      idInputPlaceholder: 'जैसे NSS-GECG-2026-0001',
+      enterButton: 'घंटे देखें',
+      checking: 'रिकॉर्ड जाँचा जा रहा है...',
+      invalidIdError: 'कृपया सही विशिष्ट स्वयंसेवक आईडी दर्ज करें (जैसे NSS-GECG-2026-0001)।',
+      notFoundError: 'इस स्वयंसेवक आईडी के लिए कोई सत्यापित सेवा घंटे रिकॉर्ड नहीं मिला। यदि आपकी आईडी अभी सिंक नहीं हुई है तो कार्यक्रम अधिकारी से संपर्क करें।',
+      enterIdTrigger: 'विशिष्ट स्वयंसेवक आईडी दर्ज करें',
+      checkAnotherId: 'अन्य आईडी जाँचें',
+      summaryApproved: 'कुल स्वीकृत घंटे',
+      summaryEventHours: 'स्वीकृत कार्यक्रम घंटे',
+      summaryAdjustments: 'पूर्व / विशेष शिविर समायोजन',
+      summaryPending: 'अधिकारी स्वीकृति लंबित',
+      eventsParticipated: 'स्वीकृत कार्यक्रम',
+      lastUpdatedLabel: 'अंतिम अद्यतन',
+      downloadPdf: 'विवरण डाउनलोड करें (PDF)',
+      yearlyBreakdown: 'वार्षिक सेवा विवरण',
+      monthlyBreakdown: 'हालिया मासिक विवरण',
+      historyTitle: 'कार्यक्रम-वार सेवा घंटे इतिहास',
+      filterAllYears: 'सभी वर्ष',
+      filterAllCategories: 'सभी श्रेणियाँ',
+      filterAllStatuses: 'सभी स्थितियाँ',
+      resetFilters: 'फ़िल्टर रीसेट करें',
+      pendingNote: 'सत्यापन लंबित प्रविष्टियाँ अधिकारी की पुष्टि होने तक आपके कुल स्वीकृत घंटों में नहीं जोड़ी जाती हैं।',
+      noRecordsInFilter: 'चयनित फ़िल्टर के अनुसार कोई सेवा घंटे प्रविष्टि नहीं मिली।',
+      batchSemesterLabel: 'बैच / सेमेस्टर',
+      departmentLabel: 'विभाग',
+      statusLabel: 'सदस्यता स्थिति',
+      volunteerIdLabel: 'स्वयंसेवक आईडी',
     },
     verify: {
       pageTitle: 'प्रमाणपत्र सत्यापन पोर्टल',
@@ -1421,7 +1370,7 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
     footer: {
       quickLinks: 'त्वरित लिंक',
       portalLinks: 'पोर्टल एवं सेवाएँ',
-      contactInfo: 'संस्थागत संपर्क',
+      contactInfo: 'संपर्क जानकारी',
       privacyPolicy: 'गोपनीयता नीति',
       termsConditions: 'नियम एवं शर्तें',
       copyright: '© 2026 एनएसएस राजकीय अभियंत्रण महाविद्यालय गोड्डा। सर्वाधिकार सुरक्षित।',
@@ -1429,6 +1378,8 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       getDirections: 'दिशा-निर्देश प्राप्त करें',
       openInMaps: 'Google Maps में खोलें',
       essentialLinks: 'आवश्यक लिंक',
+      followUs: 'हमसे जुड़ें',
+      whatsappOnly: 'केवल व्हाट्सएप',
     },
     common: {
       loading: 'लोड हो रहा है...',
@@ -1458,12 +1409,10 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       teamTab: 'नेतृत्व एवं टीम',
     },
     communityHub: {
-      pageTitle: 'समुदाय एवं स्वयंसेवक केंद्र',
-      pageSubtitle: 'एनएसएस जीईसी गोड्डा स्वयंसेवक बनें, अपने पोर्टल में लॉगिन करें या रक्तदान पहल से जुड़ें।',
-      joinCardTitle: 'स्वयंसेवक पंजीकरण',
-      joinCardDesc: 'ऑनलाइन छात्र आवेदन जमा करें और संदर्भ संख्या के माध्यम से समीक्षा स्थिति की जाँच करें।',
-      portalCardTitle: 'स्वयंसेवक पोर्टल',
-      portalCardDesc: 'स्वयंसेवक आईडी, सेवा घंटे, कार्यक्रम पंजीकरण और प्रमाणपत्र देखने हेतु Google से लॉगिन करें।',
+      pageTitle: 'समुदाय एवं सेवा सहभागिता केंद्र',
+      pageSubtitle: 'एनएसएस जीईसी गोड्डा के सामुदायिक कार्यक्रम देखें या स्वैच्छिक रक्तदान पहल का समर्थन करें।',
+      portalCardTitle: 'कार्यक्रम एवं शिविर अनुसूची',
+      portalCardDesc: 'आगामी एनएसएस कार्यक्रम, विशेष शिविर समय-सारणी, स्थान और सेवा प्रतिवेदन देखें।',
       bloodCardTitle: 'रक्तदान प्रकोष्ठ',
       bloodCardDesc: 'रक्तदाता दिशानिर्देश पढ़ें, आगामी शिविर देखें और गोपनीय संकल्प दर्ज करें।',
       outreachTitle: 'परिसर एवं ग्राम संपर्क',

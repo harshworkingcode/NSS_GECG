@@ -135,13 +135,13 @@ test('filterAndSearchBlogPosts and filterAndSearchFaqs filter accurately', () =>
   const faqs: FaqItem[] = [
     {
       id: 'f1',
-      question: 'How do I join NSS GEC Godda?',
-      answer: 'Complete the volunteer registration form online.',
-      category: 'Membership',
+      question: 'How do I verify an NSS certificate?',
+      answer: 'Enter your official certificate ID on the Certificate Verification page.',
+      category: 'Certificates',
       displayOrder: 1,
       publishStatus: 'Published',
     },
   ];
-  assert.equal(filterAndSearchFaqs(faqs, { category: 'Membership', search: 'join' }).length, 1);
-  assert.equal(filterAndSearchFaqs(faqs, { category: 'Certificates', search: '' }).length, 0);
+  assert.equal(filterAndSearchFaqs(faqs, { category: 'Certificates', search: 'verify' }).length, 1);
+  assert.equal(filterAndSearchFaqs(faqs, { category: 'Merchandise', search: '' }).length, 0);
 });

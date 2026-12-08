@@ -31,7 +31,7 @@ export const NOINDEX_ROUTES: ReadonlySet<string> = new Set([
   '/admin/login',
   '/admin/dashboard',
   '/admin/forgot-password',
-  '/volunteer',
+  '/my-hours',
   '/cart',
   '/checkout',
   '/orders',
@@ -45,12 +45,12 @@ export const PUBLIC_INDEXABLE_ROUTES: readonly StaticRouteSeoEntry[] = [
     en: {
       title: 'NSS GEC Godda — National Service Scheme, Jharkhand',
       description:
-        'Official National Service Scheme unit at Government Engineering College Godda. Join student volunteers, explore community events, and verify certificates.',
+        'Official National Service Scheme unit at Government Engineering College Godda. Explore community events, activities, and verify certificates.',
     },
     hi: {
       title: 'एनएसएस जीईसी गोड्डा — राष्ट्रीय सेवा योजना, झारखंड',
       description:
-        'राजकीय अभियंत्रण महाविद्यालय गोड्डा की आधिकारिक एनएसएस इकाई। स्वयंसेवक बनें, सामुदायिक कार्यक्रम देखें और प्रमाणपत्र सत्यापित करें।',
+        'राजकीय अभियंत्रण महाविद्यालय गोड्डा की आधिकारिक एनएसएस इकाई। सामुदायिक कार्यक्रम, गतिविधियाँ देखें और प्रमाणपत्र सत्यापित करें।',
     },
   },
   {
@@ -148,14 +148,14 @@ export const PUBLIC_INDEXABLE_ROUTES: readonly StaticRouteSeoEntry[] = [
     changefreq: 'weekly',
     priority: '0.85',
     en: {
-      title: 'Community Engagement & Volunteer Hub | NSS GEC Godda',
+      title: 'Community Engagement & Outreach Hub | NSS GEC Godda',
       description:
-        'Join NSS GEC Godda as a student volunteer, pledge for voluntary blood donation, and participate in rural outreach and youth service initiatives.',
+        'Explore NSS GEC Godda community events, pledge for voluntary blood donation, and participate in rural outreach and youth service initiatives.',
     },
     hi: {
-      title: 'समुदाय एवं स्वयंसेवक सहभागिता | एनएसएस जीईसी गोड्डा',
+      title: 'समुदाय एवं सेवा सहभागिता | एनएसएस जीईसी गोड्डा',
       description:
-        'छात्र स्वयंसेवक के रूप में एनएसएस जीईसी गोड्डा से जुड़ें, स्वैच्छिक रक्तदान संकल्प दर्ज करें और सामुदायिक सेवा अभियानों में भाग लें।',
+        'एनएसएस जीईसी गोड्डा के सामुदायिक कार्यक्रम देखें, स्वैच्छिक रक्तदान संकल्प दर्ज करें और सेवा अभियानों से जुड़ें।',
     },
   },
   {
@@ -195,12 +195,12 @@ export const PUBLIC_INDEXABLE_ROUTES: readonly StaticRouteSeoEntry[] = [
     en: {
       title: 'Frequently Asked Questions (FAQs) | NSS GEC Godda',
       description:
-        'Find clear answers about NSS GEC Godda membership, volunteer registration, service hours, certificates, camps, and official unit merchandise orders.',
+        'Find clear answers about NSS GEC Godda volunteer membership, service hours, official certificates, special camps, and unit merchandise orders.',
     },
     hi: {
       title: 'सामान्यतः पूछे जाने वाले प्रश्न (FAQ) | एनएसएस जीईसी गोड्डा',
       description:
-        'एनएसएस जीईसी गोड्डा सदस्यता, पंजीकरण, सेवा घंटे, प्रमाणपत्र, शिविर और आधिकारिक मर्चेंडाइज ऑर्डर से संबंधित प्रश्नों के उत्तर प्राप्त करें।',
+        'एनएसएस जीईसी गोड्डा सदस्यता, सेवा घंटे, प्रमाणपत्र, शिविर और आधिकारिक मर्चेंडाइज ऑर्डर से संबंधित प्रश्नों के उत्तर प्राप्त करें।',
     },
   },
   {
@@ -291,21 +291,6 @@ export const PUBLIC_INDEXABLE_ROUTES: readonly StaticRouteSeoEntry[] = [
       title: 'प्रमाणपत्र सत्यापन पोर्टल | एनएसएस जीईसी गोड्डा',
       description:
         'विशिष्ट प्रमाणपत्र आईडी का उपयोग करके एनएसएस जीईसी गोड्डा द्वारा जारी स्वयंसेवक, विशेष शिविर एवं कार्यक्रम प्रमाणपत्रों की सत्यता जांचें।',
-    },
-  },
-  {
-    path: '/register',
-    changefreq: 'weekly',
-    priority: '0.9',
-    en: {
-      title: 'Volunteer Registration & Status | NSS GEC Godda',
-      description:
-        'Apply to become an NSS GEC Godda volunteer online or track your submitted volunteer application status with your unique reference number.',
-    },
-    hi: {
-      title: 'स्वयंसेवक पंजीकरण एवं आवेदन स्थिति | एनएसएस जीईसी गोड्डा',
-      description:
-        'एनएसएस जीईसी गोड्डा के स्वयंसेवक बनने हेतु ऑनलाइन आवेदन करें या अपनी संदर्भ संख्या से पंजीकरण आवेदन की वर्तमान स्थिति जांचें।',
     },
   },
   {
@@ -421,10 +406,14 @@ export function resolveRouteSeo(
         title: 'Track Merchandise Order | NSS GEC Godda',
         description: 'Track official NSS GEC Godda merchandise order fulfillment and payment status.',
       },
+      '/my-hours': {
+        title: 'NSS Service Hours — Unit Records & Policy | NSS GEC Godda',
+        description: 'Official NSS GEC Godda service hours verification rules, unit targets, and officer-managed record guidance.',
+      },
     };
     const meta = restrictedTitles[normalizedPath] || {
-      title: 'Volunteer Portal — Member Workspace | NSS GEC Godda',
-      description: 'Authenticated volunteer portal for logging service hours, tracking event attendance, and accessing NSS certificates.',
+      title: 'Restricted Console | NSS GEC Godda',
+      description: 'Authorized institutional service records and administration console for NSS Government Engineering College Godda.',
     };
     return {
       title: meta.title,
@@ -537,7 +526,7 @@ export function buildRobotsTxt(baseUrl: string): string {
     'User-agent: *',
     'Allow: /',
     'Disallow: /admin',
-    'Disallow: /volunteer',
+    'Disallow: /my-hours',
     'Disallow: /api/',
     '',
     `Sitemap: ${safeBase}/sitemap.xml`,

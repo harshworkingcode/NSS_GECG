@@ -1,15 +1,15 @@
 import type { UserRole } from '../types/nss';
 
 export type RateLimitAction =
-  | 'register'
   | 'blood_donor'
   | 'contact'
-  | 'track_application'
   | 'verify_certificate'
   | 'admin_login'
   | 'admin_password_reset'
   | 'merchandise_order'
-  | 'track_order';
+  | 'track_order'
+  | 'hours_action'
+  | 'lookup_hours';
 
 export interface RateLimitPolicy {
   maxRequests: number;
@@ -17,15 +17,15 @@ export interface RateLimitPolicy {
 }
 
 export const RATE_LIMIT_POLICIES: Record<RateLimitAction, RateLimitPolicy> = {
-  register: { maxRequests: 5, windowMs: 15 * 60 * 1000 },
   blood_donor: { maxRequests: 5, windowMs: 15 * 60 * 1000 },
   contact: { maxRequests: 5, windowMs: 15 * 60 * 1000 },
-  track_application: { maxRequests: 25, windowMs: 5 * 60 * 1000 },
   verify_certificate: { maxRequests: 25, windowMs: 5 * 60 * 1000 },
   admin_login: { maxRequests: 12, windowMs: 15 * 60 * 1000 },
   admin_password_reset: { maxRequests: 5, windowMs: 15 * 60 * 1000 },
   merchandise_order: { maxRequests: 10, windowMs: 15 * 60 * 1000 },
   track_order: { maxRequests: 25, windowMs: 5 * 60 * 1000 },
+  hours_action: { maxRequests: 40, windowMs: 15 * 60 * 1000 },
+  lookup_hours: { maxRequests: 25, windowMs: 5 * 60 * 1000 },
 };
 
 export interface RateLimitDecision {

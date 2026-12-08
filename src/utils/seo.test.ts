@@ -32,14 +32,14 @@ test('PUBLIC_INDEXABLE_ROUTES have well-formed titles and descriptions in EN and
   }
 });
 
-test('resolveRouteSeo marks /admin and /volunteer as noindex, nofollow', () => {
+test('resolveRouteSeo marks /admin and /my-hours as noindex, nofollow', () => {
   const adminSeo = resolveRouteSeo('/admin', 'en');
   assert.equal(adminSeo.robots, 'noindex, nofollow');
   assert.equal(adminSeo.canonicalPath, '/admin');
 
-  const volunteerSeo = resolveRouteSeo('/volunteer', 'hi');
-  assert.equal(volunteerSeo.robots, 'noindex, nofollow');
-  assert.equal(volunteerSeo.canonicalPath, '/volunteer');
+  const myHoursSeo = resolveRouteSeo('/my-hours', 'en');
+  assert.equal(myHoursSeo.robots, 'noindex, nofollow');
+  assert.equal(myHoursSeo.canonicalPath, '/my-hours');
 });
 
 test('resolveRouteSeo handles dynamic activity, blog, and merchandise detail pages plus checkout noindex', () => {
@@ -84,15 +84,15 @@ test('buildSitemapXml emits valid XML for all public routes and omits restricted
   assert.ok(xml.includes('<loc>https://nss.gecgodda.ac.in/certificate-verify</loc>'));
   assert.ok(xml.includes('<lastmod>2026-11-27</lastmod>'));
   assert.ok(!xml.includes('/admin'));
-  assert.ok(!xml.includes('/volunteer</loc>'));
+  assert.ok(!xml.includes('/my-hours</loc>'));
   assert.ok(!xml.includes('/api/'));
 });
 
-test('buildRobotsTxt disallows private portals/API and declares Sitemap', () => {
+test('buildRobotsTxt disallows private consoles/API and declares Sitemap', () => {
   const robots = buildRobotsTxt('https://nss.gecgodda.ac.in');
   assert.match(robots, /User-agent: \*/);
   assert.match(robots, /Disallow: \/admin/);
-  assert.match(robots, /Disallow: \/volunteer/);
+  assert.match(robots, /Disallow: \/my-hours/);
   assert.match(robots, /Disallow: \/api\//);
   assert.match(robots, /Sitemap: https:\/\/nss\.gecgodda\.ac\.in\/sitemap\.xml/);
 });

@@ -2,8 +2,15 @@ import type { CertificateRecord, CertificateVerification } from '../types/nss';
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 export const VOLUNTEER_ID_PATTERN = /^NSS-GECG-[0-9]{4}-[0-9]{4}$/;
+export const VOLUNTEER_LOOKUP_ID_PATTERN = /^[A-Z0-9_-]{4,40}$/;
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const MOBILE_PATTERN = /^[0-9+\-\s()]{10,20}$/;
+
+export const APPROVED_GEC_GODDA_DEPARTMENTS = [
+  'Mechanical and Mechatronics Engineering (Additive Manufacturing)',
+  'Electrical and Electronics Engineering',
+  'Mining Engineering',
+] as const;
 
 export const FIELD_LIMITS = {
   fullNameMax: 120,
@@ -22,6 +29,17 @@ export const FIELD_LIMITS = {
   urlMax: 500,
 } as const;
 
+export function normalizeVolunteerIdInput(raw: string): string {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '');
+}
+
+export function isValidVolunteerLookupId(volunteerId: string): boolean {
+  return VOLUNTEER_LOOKUP_ID_PATTERN.test(normalizeVolunteerIdInput(volunteerId));
+}
+
 export function formatVolunteerId(year: number, sequence: number): string {
   const padded = String(Math.max(1, Math.floor(sequence))).padStart(4, '0');
   return `NSS-GECG-${year}-${padded}`;
@@ -30,17 +48,6 @@ export function formatVolunteerId(year: number, sequence: number): string {
 export function formatCertificateId(year: number, sequence: number): string {
   const padded = String(Math.max(1, Math.floor(sequence))).padStart(4, '0');
   return `CERT-GECG-${year}-${padded}`;
-}
-
-export function generateApplicationReference(year: number, randomSuffix?: string): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let suffix = randomSuffix ?? '';
-  if (!suffix) {
-    for (let i = 0; i < 6; i += 1) {
-      suffix += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-  }
-  return `NSS-APP-${year}-${suffix.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8)}`;
 }
 
 export function computeInitials(fullName: string): string {
@@ -87,69 +94,6 @@ export function extractYouTubeEmbedUrl(rawUrl: string): string | null {
   } catch {
     return null;
   }
-}
-
-export interface VolunteerApplicationInput {
-  fullName: string;
-  studentRegNo: string;
-  rollNo: string;
-  department: string;
-  semester: string;
-  academicBatch: string;
-  mobile: string;
-  email: string;
-  address: string;
-  areasOfInterest: string[];
-  previousExperience?: string;
-  motivation: string;
-  profilePictureUrl?: string;
-  consentAccepted: boolean;
-}
-
-export function validateVolunteerApplication(input: VolunteerApplicationInput): Record<string, string> {
-  const errors: Record<string, string> = {};
-  const name = input.fullName.trim();
-  if (name.length < 2 || name.length > FIELD_LIMITS.fullNameMax) {
-    errors.fullName = 'Full name must be between 2 and 120 characters.';
-  }
-  if (input.studentRegNo.trim().length < 2 || input.studentRegNo.trim().length > FIELD_LIMITS.studentRegNoMax) {
-    errors.studentRegNo = 'Valid student registration number is required.';
-  }
-  if (input.rollNo.trim().length < 1 || input.rollNo.trim().length > FIELD_LIMITS.rollNoMax) {
-    errors.rollNo = 'Roll number is required.';
-  }
-  if (input.department.trim().length < 2 || input.department.trim().length > FIELD_LIMITS.departmentMax) {
-    errors.department = 'Please select your academic department.';
-  }
-  if (input.semester.trim().length < 1 || input.semester.trim().length > FIELD_LIMITS.semesterMax) {
-    errors.semester = 'Please select your current semester.';
-  }
-  if (input.academicBatch.trim().length < 2 || input.academicBatch.trim().length > FIELD_LIMITS.batchMax) {
-    errors.academicBatch = 'Academic batch is required (e.g., 2024-2028).';
-  }
-  const digits = input.mobile.replace(/\D/g, '');
-  if (!MOBILE_PATTERN.test(input.mobile.trim()) || digits.length < 10) {
-    errors.mobile = 'Enter a valid 10-digit mobile number.';
-  }
-  if (!EMAIL_PATTERN.test(input.email.trim()) || input.email.trim().length > FIELD_LIMITS.emailMax) {
-    errors.email = 'Enter a valid email address.';
-  }
-  if (input.address.trim().length < 5 || input.address.trim().length > FIELD_LIMITS.addressMax) {
-    errors.address = 'Address must be between 5 and 400 characters.';
-  }
-  if (!Array.isArray(input.areasOfInterest) || input.areasOfInterest.length === 0) {
-    errors.areasOfInterest = 'Select at least one area of service interest.';
-  }
-  if (input.motivation.trim().length < 10 || input.motivation.trim().length > FIELD_LIMITS.motivationMax) {
-    errors.motivation = 'Please explain your motivation in at least 10 characters.';
-  }
-  if (input.profilePictureUrl && !isSafeUrl(input.profilePictureUrl)) {
-    errors.profilePictureUrl = 'Profile picture URL must use http:// or https://.';
-  }
-  if (!input.consentAccepted) {
-    errors.consentAccepted = 'You must accept the volunteer declaration and consent.';
-  }
-  return errors;
 }
 
 export interface BloodDonorInput {

@@ -23,7 +23,9 @@ import type {
   SiteStatistics,
 } from './types/nss';
 import { MerchandiseProvider } from './context/MerchandiseContext';
+import { MyHoursModalProvider } from './context/MyHoursModalContext';
 import { CartDrawer } from './components/CartDrawer';
+import { MyHoursLookupModal } from './components/MyHoursLookupModal';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { SeoManager } from './components/SeoManager';
@@ -67,11 +69,8 @@ const BloodDonationPage = lazy(() =>
   import('./pages/BloodDonationPage').then((m) => ({ default: m.BloodDonationPage }))
 );
 const ContactPage = lazy(() => import('./pages/ContactPage').then((m) => ({ default: m.ContactPage })));
-const VolunteerRegistrationPage = lazy(() =>
-  import('./pages/VolunteerRegistrationPage').then((m) => ({ default: m.VolunteerRegistrationPage }))
-);
-const VolunteerPortalPage = lazy(() =>
-  import('./pages/VolunteerPortalPage').then((m) => ({ default: m.VolunteerPortalPage }))
+const MyHoursPage = lazy(() =>
+  import('./pages/MyHoursPage').then((m) => ({ default: m.MyHoursPage }))
 );
 const CertificateVerifyPage = lazy(() =>
   import('./pages/CertificateVerifyPage').then((m) => ({ default: m.CertificateVerifyPage }))
@@ -154,36 +153,38 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <MerchandiseProvider>
-        <div className="min-h-screen flex flex-col bg-white text-[#252525]">
-          <SeoManager contact={contactInfo} settings={settings} />
-          <ScrollToTop />
+        <MyHoursModalProvider>
+          <div className="min-h-screen flex flex-col bg-white text-[#252525]">
+            <SeoManager contact={contactInfo} settings={settings} />
+            <ScrollToTop />
 
-          <a
-            href="#main-content"
-            className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[#14213D] focus:text-white focus:text-xs focus:font-semibold focus:rounded-md focus:shadow-lg"
-          >
-            Skip to main content
-          </a>
+            <a
+              href="#main-content"
+              className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[#14213D] focus:text-white focus:text-xs focus:font-semibold focus:rounded-md focus:shadow-lg"
+            >
+              Skip to main content
+            </a>
 
-          {mapsQuotaExceeded && (
-            <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-              <span>
-                Google Maps Platform quota reached. If you are the app owner, visit{' '}
-                <a
-                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline font-semibold text-amber-950 hover:text-amber-800"
-                >
-                  maps developer site
-                </a>{' '}
-                for instructions to update your account.
-              </span>
-            </div>
-          )}
+            {mapsQuotaExceeded && (
+              <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+                <span>
+                  Google Maps Platform quota reached. If you are the app owner, visit{' '}
+                  <a
+                    href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline font-semibold text-amber-950 hover:text-amber-800"
+                  >
+                    maps developer site
+                  </a>{' '}
+                  for instructions to update your account.
+                </span>
+              </div>
+            )}
 
-          <Navbar settings={settings} />
-          <CartDrawer />
+            <Navbar settings={settings} />
+            <CartDrawer />
+            <MyHoursLookupModal />
 
           <main id="main-content" tabIndex={-1} className="flex-1">
             <Suspense fallback={<PageRouteSkeleton />}>
@@ -219,8 +220,7 @@ export default function App() {
                 <Route path="/gallery" element={<GalleryPage />} />
                 <Route path="/achievements" element={<AchievementsPage />} />
                 <Route path="/notices" element={<NoticesPage />} />
-                <Route path="/register" element={<VolunteerRegistrationPage />} />
-                <Route path="/volunteer" element={<VolunteerPortalPage />} />
+                <Route path="/my-hours" element={<MyHoursPage settings={settings} />} />
                 <Route path="/certificate-verify" element={<CertificateVerifyPage />} />
                 <Route path="/blood-donation" element={<BloodDonationPage />} />
                 <Route path="/contact" element={<ContactPage contact={contactInfo} />} />
@@ -251,7 +251,8 @@ export default function App() {
           </main>
 
           <Footer settings={settings} contact={contactInfo} />
-        </div>
+          </div>
+        </MyHoursModalProvider>
       </MerchandiseProvider>
     </MotionConfig>
   );

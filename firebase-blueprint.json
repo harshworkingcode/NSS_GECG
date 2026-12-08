@@ -40,54 +40,6 @@
       },
       "required": ["key", "currentValue", "updatedAt"]
     },
-    "VolunteerApplication": {
-      "title": "VolunteerApplication",
-      "description": "Private student application submitted to join NSS GEC Godda.",
-      "type": "object",
-      "properties": {
-        "referenceNumber": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "applicantUid": { "type": "string", "maxLength": 128 },
-        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "studentRegNo": { "type": "string", "minLength": 2, "maxLength": 60 },
-        "rollNo": { "type": "string", "minLength": 1, "maxLength": 40 },
-        "department": { "type": "string", "maxLength": 100 },
-        "semester": { "type": "string", "maxLength": 30 },
-        "academicBatch": { "type": "string", "maxLength": 30 },
-        "mobile": { "type": "string", "minLength": 10, "maxLength": 20 },
-        "email": { "type": "string", "format": "email", "maxLength": 160 },
-        "address": { "type": "string", "minLength": 5, "maxLength": 400 },
-        "areasOfInterest": { "type": "array" },
-        "previousExperience": { "type": "string", "maxLength": 1000 },
-        "motivation": { "type": "string", "minLength": 10, "maxLength": 1500 },
-        "profilePictureUrl": { "type": "string", "maxLength": 500 },
-        "consentAccepted": { "type": "boolean" },
-        "status": { "type": "string", "enum": ["Pending", "Under Review", "Approved", "Rejected"] },
-        "reviewNotes": { "type": "string", "maxLength": 500 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": [
-        "referenceNumber", "fullName", "studentRegNo", "rollNo", "department",
-        "semester", "academicBatch", "mobile", "email", "address",
-        "areasOfInterest", "motivation", "consentAccepted", "status", "createdAt", "updatedAt"
-      ]
-    },
-    "ApplicationTracker": {
-      "title": "ApplicationTracker",
-      "description": "Non-PII public lookup record keyed by reference number for status tracking.",
-      "type": "object",
-      "properties": {
-        "referenceNumber": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "applicantInitials": { "type": "string", "maxLength": 12 },
-        "department": { "type": "string", "maxLength": 100 },
-        "status": { "type": "string", "enum": ["Pending", "Under Review", "Approved", "Rejected"] },
-        "reviewNote": { "type": "string", "maxLength": 300 },
-        "submittedDate": { "type": "string", "maxLength": 40 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["referenceNumber", "applicantInitials", "department", "status", "submittedDate", "createdAt", "updatedAt"]
-    },
     "Volunteer": {
       "title": "Volunteer",
       "description": "Approved NSS GEC Godda volunteer profile with unique Volunteer ID.",
@@ -108,6 +60,11 @@
         "areasOfInterest": { "type": "array" },
         "membershipStatus": { "type": "string", "enum": ["Active", "Suspended", "Alumni", "Inactive"] },
         "joinedDate": { "type": "string", "maxLength": 40 },
+        "hoursAccessKey": { "type": "string", "maxLength": 64 },
+        "attendanceHours": { "type": "number" },
+        "adjustmentHours": { "type": "number" },
+        "eventsAttendedCount": { "type": "number" },
+        "verifiedHourRecords": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -116,9 +73,46 @@
         "batch", "semester", "email", "mobile", "membershipStatus", "joinedDate", "createdAt", "updatedAt"
       ]
     },
+    "HourAuditLog": {
+      "title": "HourAuditLog",
+      "description": "Immutable audit trail for NSS service hours attendance, verification, corrections, adjustments, and unit rules updates.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "volunteerDocId": { "type": "string", "maxLength": 128 },
+        "volunteerId": { "type": "string", "maxLength": 60 },
+        "volunteerName": { "type": "string", "maxLength": 140 },
+        "eventId": { "type": "string", "maxLength": 128 },
+        "eventTitle": { "type": "string", "maxLength": 200 },
+        "action": {
+          "type": "string",
+          "enum": [
+            "ATTENDANCE_RECORDED",
+            "HOURS_APPROVED",
+            "HOURS_REJECTED",
+            "HOURS_CORRECTED",
+            "ADJUSTMENT_UPDATED",
+            "RULES_UPDATED"
+          ]
+        },
+        "previousStatus": { "type": "string", "maxLength": 40 },
+        "newStatus": { "type": "string", "maxLength": 40 },
+        "previousHours": { "type": "number" },
+        "newHours": { "type": "number" },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "performedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "performedByEmail": { "type": "string", "maxLength": 180 },
+        "performedByRole": { "type": "string", "enum": ["super_admin", "admin", "programme_officer"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "targetUid", "volunteerName", "action", "newHours", "reason",
+        "performedByUid", "performedByEmail", "performedByRole", "createdAt"
+      ]
+    },
     "Event": {
       "title": "Event",
-      "description": "NSS unit event with registration limits, deadlines, and report.",
+      "description": "NSS unit event with registration limits, deadlines, hours allocation, and report.",
       "type": "object",
       "properties": {
         "title": { "type": "string", "maxLength": 180 },
@@ -126,6 +120,9 @@
         "description": { "type": "string", "maxLength": 4000 },
         "descriptionHi": { "type": "string", "maxLength": 4500 },
         "category": { "type": "string", "enum": ["Upcoming", "Ongoing", "Completed"] },
+        "activityCategory": { "type": "string", "maxLength": 80 },
+        "allocatedHours": { "type": "number" },
+        "maxHours": { "type": "number" },
         "coverImage": { "type": "string", "maxLength": 500 },
         "date": { "type": "string", "maxLength": 30 },
         "startTime": { "type": "string", "maxLength": 20 },
@@ -168,17 +165,25 @@
     },
     "AttendanceRecord": {
       "title": "AttendanceRecord",
-      "description": "Admin-managed attendance verification record per event and participant.",
+      "description": "Admin-managed attendance & verification record per event and participant (deterministic ID eventId_uid).",
       "type": "object",
       "properties": {
         "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "eventTitle": { "type": "string", "maxLength": 180 },
+        "eventCategory": { "type": "string", "maxLength": 80 },
         "eventDate": { "type": "string", "maxLength": 30 },
         "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "volunteerId": { "type": "string", "maxLength": 40 },
         "volunteerName": { "type": "string", "maxLength": 120 },
         "status": { "type": "string", "enum": ["Present", "Absent", "Excused"] },
         "hoursCredited": { "type": "number" },
+        "verificationStatus": { "type": "string", "enum": ["Pending", "Approved", "Rejected"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "verifiedByName": { "type": "string", "maxLength": 160 },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "verificationNote": { "type": "string", "maxLength": 400 },
+        "isCorrected": { "type": "boolean" },
+        "lastCorrectionReason": { "type": "string", "maxLength": 400 },
         "markedBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -325,7 +330,7 @@
     },
     "Certificate": {
       "title": "Certificate",
-      "description": "Issued NSS certificate record accessible to recipient volunteer and admins.",
+      "description": "Issued NSS certificate record managed by authorized unit administrators.",
       "type": "object",
       "properties": {
         "certificateId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -420,21 +425,6 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["sectionKey", "data", "updatedBy", "updatedAt"]
-    },
-    "Notification": {
-      "title": "Notification",
-      "description": "Volunteer notifications delivered inside the Volunteer Portal.",
-      "type": "object",
-      "properties": {
-        "recipientUid": { "type": "string", "maxLength": 128 },
-        "title": { "type": "string", "maxLength": 160 },
-        "titleHi": { "type": "string", "maxLength": 200 },
-        "message": { "type": "string", "maxLength": 1000 },
-        "messageHi": { "type": "string", "maxLength": 1200 },
-        "read": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["recipientUid", "title", "message", "read", "createdAt"]
     },
     "SystemSetupLock": {
       "title": "SystemSetupLock",
@@ -585,6 +575,35 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orderNumber", "customerInitials", "orderStatus", "paymentStatus", "totalINR", "itemCount", "submittedDate", "createdAt", "updatedAt"]
+    },
+    "PublicVolunteerHours": {
+      "title": "PublicVolunteerHours",
+      "description": "Non-PII public projection of a volunteer's NSS service hours ledger keyed by unique Volunteer ID.",
+      "type": "object",
+      "properties": {
+        "volunteerId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "batch": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "semester": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "membershipStatus": { "type": "string", "enum": ["Active", "Suspended", "Alumni", "Inactive"] },
+        "attendanceHours": { "type": "number" },
+        "adjustmentHours": { "type": "number" },
+        "totalHours": { "type": "number" },
+        "pendingHours": { "type": "number" },
+        "pendingCount": { "type": "number" },
+        "rejectedCount": { "type": "number" },
+        "eventsAttendedCount": { "type": "number" },
+        "lastUpdatedIso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "records": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "volunteerId", "fullName", "department", "batch", "semester",
+        "membershipStatus", "attendanceHours", "adjustmentHours", "totalHours",
+        "pendingHours", "pendingCount", "rejectedCount", "eventsAttendedCount",
+        "lastUpdatedIso", "records", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -592,12 +611,12 @@
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "User accounts and role references." },
     "/admins/{userId}": { "schema": { "$ref": "#/entities/AdminRole" }, "description": "Trusted administrator and programme officer registry." },
     "/counters/{counterId}": { "schema": { "$ref": "#/entities/SequenceCounter" }, "description": "Atomic sequence counters for ID generation." },
-    "/volunteerApplications/{applicationId}": { "schema": { "$ref": "#/entities/VolunteerApplication" }, "description": "Confidential student volunteer applications." },
-    "/applicationTrackers/{referenceNumber}": { "schema": { "$ref": "#/entities/ApplicationTracker" }, "description": "Non-PII status lookup keyed by unique reference number." },
     "/volunteers/{volunteerId}": { "schema": { "$ref": "#/entities/Volunteer" }, "description": "Approved NSS volunteers." },
+    "/publicVolunteerHours/{volunteerId}": { "schema": { "$ref": "#/entities/PublicVolunteerHours" }, "description": "Non-PII public lookup ledger for My Hours keyed by Volunteer ID (get by exact ID only; zero PII)." },
     "/events/{eventId}": { "schema": { "$ref": "#/entities/Event" }, "description": "NSS unit events." },
     "/eventRegistrations/{regId}": { "schema": { "$ref": "#/entities/EventRegistration" }, "description": "Event registrations preventing duplicates." },
-    "/attendance/{attId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Official event attendance records." },
+    "/attendance/{attId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Official event attendance and hour verification records." },
+    "/hourAuditLogs/{auditId}": { "schema": { "$ref": "#/entities/HourAuditLog" }, "description": "Immutable service hours and rules audit trail." },
     "/activities/{activityId}": { "schema": { "$ref": "#/entities/Activity" }, "description": "Community service activity logs and reports." },
     "/galleryAlbums/{albumId}": { "schema": { "$ref": "#/entities/GalleryAlbum" }, "description": "Photo and video gallery albums." },
     "/galleryItems/{itemId}": { "schema": { "$ref": "#/entities/GalleryItem" }, "description": "Media items inside gallery albums." },
@@ -610,7 +629,6 @@
     "/bloodDonors/{donorId}": { "schema": { "$ref": "#/entities/BloodDonor" }, "description": "Confidential blood donor pledges (admin only read)." },
     "/contactMessages/{messageId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Contact form inquiries." },
     "/siteContent/{docId}": { "schema": { "$ref": "#/entities/SiteContent" }, "description": "CMS-editable public website content and settings." },
-    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Volunteer portal notifications." },
     "/blogPosts/{postId}": { "schema": { "$ref": "#/entities/BlogPost" }, "description": "Bilingual institutional blog articles." },
     "/faqs/{faqId}": { "schema": { "$ref": "#/entities/FaqItem" }, "description": "Bilingual frequently asked questions." },
     "/merchandiseProducts/{productId}": { "schema": { "$ref": "#/entities/MerchandiseProduct" }, "description": "Official NSS store merchandise catalog." },

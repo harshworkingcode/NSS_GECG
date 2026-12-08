@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Download, Lock, Plus, Send, Shield, Trash2 } from 'lucide-react';
+import { CheckCircle2, Download, Lock, Plus, Shield, Trash2 } from 'lucide-react';
 import type { BackendSessionVerification } from '../../firebase/AuthContext';
 import {
   assignAdminRole,
@@ -7,7 +7,6 @@ import {
   lookupUsersForAdmin,
   removeAdminRole,
   saveSiteContentDoc,
-  sendBroadcastNotification,
   updateContactMessageStatus,
   upsertDocument,
 } from '../../firebase/services';
@@ -1289,81 +1288,13 @@ export const AdminCommunicationsPanel: React.FC<{
   onFeedback: (msg: string, isError?: boolean) => void;
 }> = ({ messages, bloodDonors, canExportSensitive, onRefresh, onFeedback }) => {
   const [bloodFilter, setBloodFilter] = useState('ALL');
-  const [notifForm, setNotifForm] = useState({
-    recipientUid: 'ALL',
-    title: '',
-    titleHi: '',
-    message: '',
-    messageHi: '',
-  });
 
   const filteredDonors = bloodDonors.filter((d) =>
     bloodFilter === 'ALL' ? true : d.bloodGroup === bloodFilter
   );
 
-  const sendNotif = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!notifForm.title.trim() || !notifForm.message.trim()) {
-      onFeedback('Notification title and message are required.', true);
-      return;
-    }
-    try {
-      await sendBroadcastNotification(notifForm);
-      setNotifForm({ recipientUid: 'ALL', title: '', titleHi: '', message: '', messageHi: '' });
-      onFeedback('Notification dispatched to Volunteer Portal.');
-    } catch (err) {
-      onFeedback(err instanceof Error ? err.message : 'Unable to send notification.', true);
-    }
-  };
-
   return (
     <div className="space-y-6">
-      <form onSubmit={sendNotif} className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <h3 className="font-heading text-base font-semibold text-[#14213D]">
-          Dispatch Volunteer Portal Notification
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <input
-            type="text"
-            value={notifForm.recipientUid}
-            onChange={(e) => setNotifForm({ ...notifForm, recipientUid: e.target.value })}
-            placeholder="ALL or specific Firebase UID"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md font-mono"
-          />
-          <input
-            type="text"
-            value={notifForm.title}
-            onChange={(e) => setNotifForm({ ...notifForm, title: e.target.value })}
-            placeholder="Title (English) *"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <input
-            type="text"
-            value={notifForm.titleHi}
-            onChange={(e) => setNotifForm({ ...notifForm, titleHi: e.target.value })}
-            placeholder="Title (Hindi)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <textarea
-            rows={2}
-            value={notifForm.message}
-            onChange={(e) => setNotifForm({ ...notifForm, message: e.target.value })}
-            placeholder="Message (English) *"
-            className="md:col-span-2 px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <textarea
-            rows={2}
-            value={notifForm.messageHi}
-            onChange={(e) => setNotifForm({ ...notifForm, messageHi: e.target.value })}
-            placeholder="Message (Hindi)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-        </div>
-        <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md">
-          <Send className="w-3.5 h-3.5" /> Send Notification
-        </button>
-      </form>
-
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -1665,7 +1596,7 @@ export const AdminRolesTranslationsPanel: React.FC<{
           <div className="border border-slate-200 rounded-lg p-3.5 bg-[#F3F5F7]/60">
             <p className="font-mono font-bold text-[#6B7280]">volunteer</p>
             <p className="text-[#252525] mt-1">
-              Default student account: self-service Volunteer Portal access only (profile, event RSVP, hours, certificates). Zero admin access.
+              Standard non-administrative record role with zero admin or console login access.
             </p>
           </div>
         </div>

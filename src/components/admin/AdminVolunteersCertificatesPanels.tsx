@@ -2,21 +2,23 @@ import React, { useMemo, useState } from 'react';
 import {
   Award,
   CheckCircle2,
+  Clock,
   Download,
   Eye,
   Plus,
+  RefreshCw,
   Search,
   ShieldAlert,
   Trash2,
-  UserCheck,
-  XCircle,
+  UserPlus,
 } from 'lucide-react';
 import {
-  approveVolunteerApplication,
+  createVolunteerWithCounter,
   deleteCollectionDoc,
   issueCertificateWithCounter,
   revokeCertificate,
-  updateApplicationReviewStatus,
+  syncAllPublicVolunteerHours,
+  updateVolunteerAdjustmentHours,
   updateVolunteerRecord,
   upsertDocument,
 } from '../../firebase/services';
@@ -26,11 +28,22 @@ import type {
   CertificateTemplate,
   MembershipStatus,
   NssEvent,
+  ServiceHoursRulesConfig,
   SiteSettings,
-  VolunteerApplication,
+  UserRole,
   VolunteerProfile,
 } from '../../types/nss';
-import { buildCsvContent, isSafeUrl } from '../../utils/validation';
+import {
+  APPROVED_GEC_GODDA_DEPARTMENTS,
+  buildCsvContent,
+  EMAIL_PATTERN,
+  isSafeUrl,
+  MOBILE_PATTERN,
+} from '../../utils/validation';
+import {
+  computeVolunteerHoursDashboard,
+  DEFAULT_SERVICE_HOURS_RULES,
+} from '../../utils/hours';
 import { downloadCertificatePdf, generateCertificateQrDataUrl } from '../../utils/certificatePdf';
 
 function downloadCsv(filename: string, headers: string[], rows: unknown[][]) {
@@ -45,39 +58,57 @@ function downloadCsv(filename: string, headers: string[], rows: unknown[][]) {
 }
 
 // ============================================================================
-// VOLUNTEERS & APPLICATIONS PANEL
+// VOLUNTEERS PANEL
 // ============================================================================
 
 interface VolunteersPanelProps {
-  applications: VolunteerApplication[];
   volunteers: VolunteerProfile[];
+  attendance: AttendanceRecord[];
+  serviceHoursRules?: ServiceHoursRulesConfig;
+  actorUid?: string;
+  actorEmail?: string;
+  actorRole?: UserRole;
   canExportSensitive: boolean;
   onRefresh: () => Promise<void>;
   onFeedback: (msg: string, isError?: boolean) => void;
 }
 
 export const AdminVolunteersPanel: React.FC<VolunteersPanelProps> = ({
-  applications,
   volunteers,
+  attendance,
+  serviceHoursRules = DEFAULT_SERVICE_HOURS_RULES,
+  actorUid = '',
+  actorEmail = '',
+  actorRole = 'programme_officer',
   canExportSensitive,
   onRefresh,
   onFeedback,
 }) => {
-  const [subTab, setSubTab] = useState<'applications' | 'directory'>('applications');
-  const [statusFilter, setStatusFilter] = useState<string>('Pending');
-  const [selectedApp, setSelectedApp] = useState<VolunteerApplication | null>(null);
-  const [reviewNote, setReviewNote] = useState('');
-  const [linkedUidInput, setLinkedUidInput] = useState('');
-  const [processing, setProcessing] = useState(false);
-
   const [volSearch, setVolSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('ALL');
   const [batchFilter, setBatchFilter] = useState('ALL');
   const [semFilter, setSemFilter] = useState('ALL');
 
-  const filteredApps = useMemo(() => {
-    return applications.filter((a) => (statusFilter === 'ALL' ? true : a.status === statusFilter));
-  }, [applications, statusFilter]);
+  const [managingVol, setManagingVol] = useState<VolunteerProfile | null>(null);
+  const [adjustmentInput, setAdjustmentInput] = useState('0');
+  const [adjustmentReasonInput, setAdjustmentReasonInput] = useState('');
+  const [savingHoursConfig, setSavingHoursConfig] = useState(false);
+
+  const [addFormOpen, setAddFormOpen] = useState(false);
+  const [addingVol, setAddingVol] = useState(false);
+  const [syncingLedgers, setSyncingLedgers] = useState(false);
+  const [newVol, setNewVol] = useState({
+    fullName: '',
+    studentRegNo: '',
+    rollNo: '',
+    department: APPROVED_GEC_GODDA_DEPARTMENTS[0] as string,
+    batch: `${new Date().getFullYear()}-${String((new Date().getFullYear() + 4) % 100).padStart(2, '0')}`,
+    semester: '3rd',
+    email: '',
+    mobile: '',
+    address: '',
+    initialAdjustmentHours: '0',
+  });
 
   const departments = useMemo(
     () => Array.from(new Set(volunteers.map((v) => v.department).filter(Boolean))),
@@ -108,53 +139,13 @@ export const AdminVolunteersPanel: React.FC<VolunteersPanelProps> = ({
     });
   }, [volunteers, volSearch, deptFilter, batchFilter, semFilter]);
 
-  const openApplicationReview = (app: VolunteerApplication) => {
-    setSelectedApp(app);
-    setReviewNote(app.reviewNotes || '');
-    setLinkedUidInput(app.applicantUid || '');
-  };
-
-  const handleApprove = async () => {
-    if (!selectedApp) return;
-    setProcessing(true);
-    try {
-      const newVolunteerId = await approveVolunteerApplication(
-        selectedApp,
-        reviewNote.trim(),
-        linkedUidInput.trim()
-      );
-      await onRefresh();
-      setSelectedApp(null);
-      onFeedback(`Application approved. Issued Volunteer ID: ${newVolunteerId}`);
-    } catch (err) {
-      onFeedback(err instanceof Error ? err.message : 'Approval failed.', true);
-    } finally {
-      setProcessing(false);
-    }
-  };
-
-  const handleUpdateReview = async (status: 'Under Review' | 'Rejected') => {
-    if (!selectedApp) return;
-    setProcessing(true);
-    try {
-      await updateApplicationReviewStatus(
-        selectedApp,
-        status,
-        reviewNote.trim() || `Marked as ${status} by unit administration.`
-      );
-      await onRefresh();
-      setSelectedApp(null);
-      onFeedback(`Application updated to ${status}.`);
-    } catch (err) {
-      onFeedback(err instanceof Error ? err.message : 'Update failed.', true);
-    } finally {
-      setProcessing(false);
-    }
-  };
-
   const handleMembershipChange = async (vol: VolunteerProfile, membershipStatus: MembershipStatus) => {
     try {
-      await updateVolunteerRecord(vol.id, { membershipStatus });
+      await updateVolunteerRecord(
+        vol.id,
+        { membershipStatus },
+        { volunteer: vol, attendance, rules: serviceHoursRules }
+      );
       await onRefresh();
       onFeedback(`Updated ${vol.fullName} status to ${membershipStatus}.`);
     } catch (err) {
@@ -162,32 +153,150 @@ export const AdminVolunteersPanel: React.FC<VolunteersPanelProps> = ({
     }
   };
 
+  const handleAddVolunteer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newVol.fullName.trim().length < 2) {
+      onFeedback('Full name must be at least 2 characters.', true);
+      return;
+    }
+    if (newVol.studentRegNo.trim().length < 2 || newVol.rollNo.trim().length < 1) {
+      onFeedback('Registration No and Roll No are required.', true);
+      return;
+    }
+    if (!EMAIL_PATTERN.test(newVol.email.trim())) {
+      onFeedback('Enter a valid volunteer email address.', true);
+      return;
+    }
+    const mobileDigits = newVol.mobile.replace(/\D/g, '');
+    if (!MOBILE_PATTERN.test(newVol.mobile.trim()) || mobileDigits.length < 10) {
+      onFeedback('Enter a valid 10-digit mobile number.', true);
+      return;
+    }
+    const initAdj = Number(newVol.initialAdjustmentHours || 0);
+    if (!Number.isFinite(initAdj) || initAdj < 0 || initAdj > 1000) {
+      onFeedback('Initial adjustment hours must be between 0 and 1000.', true);
+      return;
+    }
+
+    setAddingVol(true);
+    try {
+      const created = await createVolunteerWithCounter({
+        fullName: newVol.fullName,
+        studentRegNo: newVol.studentRegNo,
+        rollNo: newVol.rollNo,
+        department: newVol.department,
+        batch: newVol.batch,
+        semester: newVol.semester,
+        email: newVol.email,
+        mobile: newVol.mobile,
+        address: newVol.address,
+        initialAdjustmentHours: initAdj,
+      });
+      await onRefresh();
+      setAddFormOpen(false);
+      setNewVol((prev) => ({
+        ...prev,
+        fullName: '',
+        studentRegNo: '',
+        rollNo: '',
+        email: '',
+        mobile: '',
+        address: '',
+        initialAdjustmentHours: '0',
+      }));
+      onFeedback(`Added ${created.fullName} with Unique Volunteer ID ${created.volunteerId}.`);
+    } catch (err) {
+      onFeedback(err instanceof Error ? err.message : 'Unable to create volunteer record.', true);
+    } finally {
+      setAddingVol(false);
+    }
+  };
+
+  const handleSyncPublicHours = async () => {
+    setSyncingLedgers(true);
+    try {
+      const count = await syncAllPublicVolunteerHours(volunteers, attendance, serviceHoursRules);
+      onFeedback(`Synced ${count} volunteer public My Hours ledger(s).`);
+    } catch (err) {
+      onFeedback(err instanceof Error ? err.message : 'Unable to sync public hours ledgers.', true);
+    } finally {
+      setSyncingLedgers(false);
+    }
+  };
+
+  const openHoursManager = (vol: VolunteerProfile) => {
+    setManagingVol(vol);
+    setAdjustmentInput(String(vol.adjustmentHours || 0));
+    setAdjustmentReasonInput('');
+  };
+
+  const handleSaveHoursAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!managingVol) return;
+    const parsedAdj = Number(adjustmentInput);
+    if (!Number.isFinite(parsedAdj) || parsedAdj < 0 || parsedAdj > 1000) {
+      onFeedback('Adjustment hours must be between 0 and 1000.', true);
+      return;
+    }
+    if (adjustmentReasonInput.trim().length < 5) {
+      onFeedback('Please enter an audit reason (minimum 5 characters).', true);
+      return;
+    }
+    setSavingHoursConfig(true);
+    try {
+      await updateVolunteerAdjustmentHours({
+        volunteer: managingVol,
+        attendance,
+        newAdjustmentHours: parsedAdj,
+        reason: adjustmentReasonInput.trim(),
+        rules: serviceHoursRules,
+        actorUid,
+        actorEmail,
+        actorRole,
+      });
+      await onRefresh();
+      setManagingVol((prev) => (prev ? { ...prev, adjustmentHours: parsedAdj } : null));
+      setAdjustmentReasonInput('');
+      onFeedback(`Updated and audited adjustment hours for ${managingVol.fullName}.`);
+    } catch (err) {
+      onFeedback(err instanceof Error ? err.message : 'Unable to update adjustment hours.', true);
+    } finally {
+      setSavingHoursConfig(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex border border-slate-200 rounded-md overflow-hidden bg-white">
-          <button
-            type="button"
-            onClick={() => setSubTab('applications')}
-            className={`px-4 py-2 text-xs font-semibold ${
-              subTab === 'applications' ? 'bg-[#14213D] text-white' : 'text-[#252525] hover:bg-slate-50'
-            }`}
-          >
-            Applications ({applications.filter((a) => a.status === 'Pending' || a.status === 'Under Review').length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('directory')}
-            className={`px-4 py-2 text-xs font-semibold ${
-              subTab === 'directory' ? 'bg-[#14213D] text-white' : 'text-[#252525] hover:bg-slate-50'
-            }`}
-          >
-            Approved Volunteers ({volunteers.length})
-          </button>
+        <div>
+          <h2 className="font-heading text-base font-semibold text-[#14213D]">
+            Verified Volunteers ({volunteers.length})
+          </h2>
+          <p className="text-xs text-[#6B7280]">
+            Manage active unit volunteers, membership status, and audited service hour adjustments.
+          </p>
         </div>
 
-        {subTab === 'directory' && (
-          canExportSensitive ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAddFormOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#D71920] text-white text-xs font-semibold rounded-md hover:bg-[#B51218]"
+          >
+            <UserPlus className="w-3.5 h-3.5" /> {addFormOpen ? 'Close Form' : 'Add Volunteer'}
+          </button>
+
+          <button
+            type="button"
+            disabled={syncingLedgers || volunteers.length === 0}
+            onClick={() => void handleSyncPublicHours()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-slate-300 bg-white text-[#14213D] text-xs font-semibold rounded-md hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingLedgers ? 'animate-spin' : ''}`} />
+            <span>{syncingLedgers ? 'Syncing...' : 'Sync Public Hours'}</span>
+          </button>
+
+          {canExportSensitive ? (
             <button
               type="button"
               onClick={() =>
@@ -217,173 +326,167 @@ export const AdminVolunteersPanel: React.FC<VolunteersPanelProps> = ({
             <span className="text-[11px] font-semibold text-[#6B7280] bg-slate-100 px-3 py-2 rounded-md">
               Bulk PII Export: Admin Only
             </span>
-          )
-        )}
+          )}
+        </div>
       </div>
 
-      {subTab === 'applications' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            {['Pending', 'Under Review', 'Approved', 'Rejected', 'ALL'].map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md border ${
-                  statusFilter === st
-                    ? 'bg-[#D71920] text-white border-[#D71920]'
-                    : 'bg-white text-[#252525] border-slate-200 hover:bg-slate-50'
-                }`}
+      {addFormOpen && (
+        <form onSubmit={handleAddVolunteer} className="bg-white border-2 border-[#14213D] rounded-xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="font-heading text-base font-bold text-[#14213D]">
+                Add Verified NSS Volunteer (Auto-generates Unique ID)
+              </h3>
+              <p className="text-xs text-[#6B7280]">
+                Issues an official NSS-GECG-YYYY-XXXX Unique ID and enables instant My Hours lookup.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAddFormOpen(false)}
+              className="text-xs font-semibold text-[#6B7280] hover:text-[#14213D]"
+            >
+              Cancel
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Full Name *</label>
+              <input
+                type="text"
+                required
+                value={newVol.fullName}
+                onChange={(e) => setNewVol({ ...newVol, fullName: e.target.value })}
+                placeholder="e.g. Aarav Kumar"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Registration No *</label>
+              <input
+                type="text"
+                required
+                value={newVol.studentRegNo}
+                onChange={(e) => setNewVol({ ...newVol, studentRegNo: e.target.value })}
+                placeholder="e.g. 2410411001"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">College Roll No *</label>
+              <input
+                type="text"
+                required
+                value={newVol.rollNo}
+                onChange={(e) => setNewVol({ ...newVol, rollNo: e.target.value })}
+                placeholder="e.g. 24ME01"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Department *</label>
+              <select
+                value={newVol.department}
+                onChange={(e) => setNewVol({ ...newVol, department: e.target.value })}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
               >
-                {st}
-              </button>
-            ))}
-          </div>
-
-          {selectedApp && (
-            <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-              <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3">
-                <div>
-                  <h3 className="font-heading text-base font-semibold text-[#14213D]">
-                    Review Application: {selectedApp.fullName}
-                  </h3>
-                  <p className="text-xs font-mono text-[#6B7280]">{selectedApp.referenceNumber}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedApp(null)}
-                  className="text-xs text-[#6B7280] hover:text-[#14213D]"
-                >
-                  Close
-                </button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs bg-[#F3F5F7] p-4 rounded-lg">
-                <p><strong className="text-[#14213D]">Reg No:</strong> {selectedApp.studentRegNo}</p>
-                <p><strong className="text-[#14213D]">Roll No:</strong> {selectedApp.rollNo}</p>
-                <p><strong className="text-[#14213D]">Department:</strong> {selectedApp.department}</p>
-                <p><strong className="text-[#14213D]">Semester / Batch:</strong> {selectedApp.semester} · {selectedApp.academicBatch}</p>
-                <p><strong className="text-[#14213D]">Email:</strong> {selectedApp.email}</p>
-                <p><strong className="text-[#14213D]">Mobile:</strong> {selectedApp.mobile}</p>
-                <p className="md:col-span-3"><strong className="text-[#14213D]">Address:</strong> {selectedApp.address}</p>
-                <p className="md:col-span-3">
-                  <strong className="text-[#14213D]">Interests:</strong> {(selectedApp.areasOfInterest || []).join(', ')}
-                </p>
-                <p className="md:col-span-3"><strong className="text-[#14213D]">Motivation:</strong> {selectedApp.motivation}</p>
-                {selectedApp.previousExperience && (
-                  <p className="md:col-span-3">
-                    <strong className="text-[#14213D]">Prior Experience:</strong> {selectedApp.previousExperience}
-                  </p>
-                )}
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#14213D] mb-1">
-                    Review Note (visible in public non-PII status tracker)
-                  </label>
-                  <input
-                    type="text"
-                    value={reviewNote}
-                    onChange={(e) => setReviewNote(e.target.value)}
-                    placeholder="e.g. Approved for 2026-27 intake"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#14213D] mb-1">
-                    Linked Firebase Auth UID (if applicant signed in before applying)
-                  </label>
-                  <input
-                    type="text"
-                    value={linkedUidInput}
-                    onChange={(e) => setLinkedUidInput(e.target.value)}
-                    placeholder="Optional Auth UID for Volunteer Portal access"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md font-mono"
-                  />
-                </div>
-              </div>
-              {selectedApp.status !== 'Approved' && (
-                <div className="flex flex-wrap justify-end gap-3 pt-2">
-                  <button
-                    type="button"
-                    disabled={processing}
-                    onClick={() => handleUpdateReview('Rejected')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-red-50 text-[#D71920] border border-red-200 rounded-md hover:bg-red-100"
-                  >
-                    <XCircle className="w-4 h-4" /> Reject
-                  </button>
-                  <button
-                    type="button"
-                    disabled={processing}
-                    onClick={() => handleUpdateReview('Under Review')}
-                    className="px-4 py-2 text-xs font-semibold border border-slate-300 text-[#14213D] rounded-md hover:bg-slate-50"
-                  >
-                    Mark Under Review
-                  </button>
-                  <button
-                    type="button"
-                    disabled={processing}
-                    onClick={handleApprove}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-emerald-700 text-white rounded-md hover:bg-emerald-800"
-                  >
-                    <UserCheck className="w-4 h-4" /> Approve & Issue Volunteer ID
-                  </button>
-                </div>
-              )}
+                {APPROVED_GEC_GODDA_DEPARTMENTS.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
-
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-[#F3F5F7] text-[#14213D] text-xs uppercase tracking-wider">
-                  <tr>
-                    <th className="px-4 py-3">Reference No</th>
-                    <th className="px-4 py-3">Applicant</th>
-                    <th className="px-4 py-3">Department / Sem</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredApps.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-[#6B7280]">
-                        No applications in this status filter.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredApps.map((app) => (
-                      <tr key={app.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-3 font-mono text-xs text-[#14213D]">{app.referenceNumber}</td>
-                        <td className="px-4 py-3">
-                          <p className="font-medium text-[#14213D]">{app.fullName}</p>
-                          <p className="text-xs text-[#6B7280]">{app.email}</p>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-[#6B7280]">
-                          {app.department} · {app.semester}
-                        </td>
-                        <td className="px-4 py-3 text-xs font-semibold">{app.status}</td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => openApplicationReview(app)}
-                            className="text-xs font-semibold text-[#D71920] hover:underline"
-                          >
-                            Review / Decide
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Batch *</label>
+              <input
+                type="text"
+                required
+                value={newVol.batch}
+                onChange={(e) => setNewVol({ ...newVol, batch: e.target.value })}
+                placeholder="e.g. 2024-28"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Semester *</label>
+              <input
+                type="text"
+                required
+                value={newVol.semester}
+                onChange={(e) => setNewVol({ ...newVol, semester: e.target.value })}
+                placeholder="e.g. 4th"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Email *</label>
+              <input
+                type="email"
+                required
+                value={newVol.email}
+                onChange={(e) => setNewVol({ ...newVol, email: e.target.value })}
+                placeholder="student@example.edu.in"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Mobile *</label>
+              <input
+                type="tel"
+                required
+                value={newVol.mobile}
+                onChange={(e) => setNewVol({ ...newVol, mobile: e.target.value })}
+                placeholder="10-digit mobile number"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Initial Adjustment Hours</label>
+              <input
+                type="number"
+                min={0}
+                max={1000}
+                step={0.5}
+                value={newVol.initialAdjustmentHours}
+                onChange={(e) => setNewVol({ ...newVol, initialAdjustmentHours: e.target.value })}
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md tabular-nums"
+              />
+            </div>
+            <div className="md:col-span-3">
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Address / Hostel (Optional)</label>
+              <input
+                type="text"
+                value={newVol.address}
+                onChange={(e) => setNewVol({ ...newVol, address: e.target.value })}
+                placeholder="Hostel / locality"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
+              />
             </div>
           </div>
-        </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setAddFormOpen(false)}
+              className="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-md"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={addingVol}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md hover:bg-[#1E3158] disabled:opacity-50"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>{addingVol ? 'Creating...' : 'Create & Issue Unique ID'}</span>
+            </button>
+          </div>
+        </form>
       )}
 
-      {subTab === 'directory' && (
-        <div className="space-y-4">
+      <div className="space-y-4">
           <div className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 md:grid-cols-4 gap-3">
             <div className="relative">
               <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-2.5" />
@@ -427,6 +530,108 @@ export const AdminVolunteersPanel: React.FC<VolunteersPanelProps> = ({
             </select>
           </div>
 
+          {managingVol && (
+            <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#D71920]">
+                    Volunteer Service Hours Summary & Adjustment
+                  </p>
+                  <h3 className="font-heading text-base font-bold text-[#14213D]">
+                    {managingVol.fullName}{' '}
+                    <span className="font-mono text-xs text-[#6B7280]">({managingVol.volunteerId})</span>
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setManagingVol(null)}
+                  className="text-xs font-semibold text-[#6B7280] hover:text-[#14213D]"
+                >
+                  Close
+                </button>
+              </div>
+
+              {(() => {
+                const summary = computeVolunteerHoursDashboard({
+                  volunteer: managingVol,
+                  attendance,
+                  rules: serviceHoursRules,
+                  adjustmentHours: Number.isFinite(Number(adjustmentInput))
+                    ? Number(adjustmentInput)
+                    : Number(managingVol.adjustmentHours || 0),
+                });
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 rounded-lg bg-[#F8FAFC] border border-slate-200">
+                      <span className="text-[#6B7280]">Approved Event Hours</span>
+                      <p className="mt-1 font-heading text-lg font-bold text-[#14213D] tabular-nums">
+                        {summary.attendanceHours} hrs
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-lg bg-[#F8FAFC] border border-slate-200">
+                      <span className="text-[#6B7280]">Approved Events</span>
+                      <p className="mt-1 font-heading text-lg font-bold text-[#14213D] tabular-nums">
+                        {summary.eventsAttended}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-lg bg-[#14213D] text-white">
+                      <span className="text-slate-200">Total Approved Hours</span>
+                      <p className="mt-1 font-heading text-lg font-bold tabular-nums">
+                        {summary.totalHours} hrs
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
+                      <span className="text-amber-900 font-semibold">Pending Approval</span>
+                      <p className="mt-1 font-heading text-lg font-bold text-amber-950 tabular-nums">
+                        {summary.pendingHours} hrs ({summary.pendingCount})
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <form onSubmit={handleSaveHoursAdjustment} className="space-y-3 bg-[#F8FAFC] p-4 rounded-lg border border-slate-200">
+                <label
+                  htmlFor="admin-adj-hours"
+                  className="block text-xs font-semibold text-[#14213D]"
+                >
+                  Prior / Special Camp Adjustment Hours
+                </label>
+                <p className="text-[11px] text-[#6B7280]">
+                  Add or adjust verified special camp or pre-portal credits with a mandatory audit reason. Approved hours and adjustments sync directly to the public Unique ID lookup ledger on My Hours.
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+                  <input
+                    id="admin-adj-hours"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    step={0.5}
+                    value={adjustmentInput}
+                    onChange={(e) => setAdjustmentInput(e.target.value)}
+                    className="px-3 py-2 text-sm border border-slate-300 rounded-md bg-white tabular-nums"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={adjustmentReasonInput}
+                    onChange={(e) => setAdjustmentReasonInput(e.target.value)}
+                    placeholder="Mandatory audit reason (min 5 chars)..."
+                    className="px-3 py-2 text-xs border border-slate-300 rounded-md bg-white md:col-span-2"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingHoursConfig}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md hover:bg-[#1E3158] disabled:opacity-50"
+                >
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Save & Audit Adjustment</span>
+                </button>
+              </form>
+            </div>
+          )}
+
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left">
@@ -435,6 +640,7 @@ export const AdminVolunteersPanel: React.FC<VolunteersPanelProps> = ({
                     <th className="px-4 py-3">Volunteer ID</th>
                     <th className="px-4 py-3">Name & Contact</th>
                     <th className="px-4 py-3">Department / Batch</th>
+                    <th className="px-4 py-3">Service Hours</th>
                     <th className="px-4 py-3">Portal Link</th>
                     <th className="px-4 py-3">Membership Status</th>
                   </tr>
@@ -442,47 +648,72 @@ export const AdminVolunteersPanel: React.FC<VolunteersPanelProps> = ({
                 <tbody className="divide-y divide-slate-200">
                   {filteredVolunteers.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-[#6B7280]">
+                      <td colSpan={6} className="px-4 py-8 text-center text-[#6B7280]">
                         No volunteers match your filters.
                       </td>
                     </tr>
                   ) : (
-                    filteredVolunteers.map((v) => (
-                      <tr key={v.id}>
-                        <td className="px-4 py-3 font-mono text-xs font-semibold text-[#14213D]">
-                          {v.volunteerId}
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="font-medium text-[#14213D]">{v.fullName}</p>
-                          <p className="text-xs text-[#6B7280]">{v.email} · {v.mobile}</p>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-[#6B7280]">
-                          {v.department} · {v.batch} ({v.semester})
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[11px] text-[#6B7280]">
-                          {v.uid ? `UID linked (${v.uid.slice(0, 8)}...)` : 'Not UID-linked'}
-                        </td>
-                        <td className="px-4 py-3">
-                          <select
-                            value={v.membershipStatus}
-                            onChange={(e) => handleMembershipChange(v, e.target.value as MembershipStatus)}
-                            className="px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-md bg-white"
-                          >
-                            <option value="Active">Active</option>
-                            <option value="Suspended">Suspended</option>
-                            <option value="Alumni">Alumni</option>
-                            <option value="Inactive">Inactive</option>
-                          </select>
-                        </td>
-                      </tr>
-                    ))
+                    filteredVolunteers.map((v) => {
+                      const summary = computeVolunteerHoursDashboard({
+                        volunteer: v,
+                        attendance,
+                        rules: serviceHoursRules,
+                      });
+                      return (
+                        <tr key={v.id}>
+                          <td className="px-4 py-3 font-mono text-xs font-semibold text-[#14213D]">
+                            {v.volunteerId}
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="font-medium text-[#14213D]">{v.fullName}</p>
+                            <p className="text-xs text-[#6B7280]">{v.email} · {v.mobile}</p>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-[#6B7280]">
+                            {v.department} · {v.batch} ({v.semester})
+                          </td>
+                          <td className="px-4 py-3 text-xs">
+                            <div className="flex flex-col items-start gap-1">
+                              <span className="font-semibold text-[#14213D] tabular-nums">
+                                {summary.totalHours} hrs
+                                {summary.pendingCount > 0 && (
+                                  <span className="ml-1 inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                    +{summary.pendingHours}h pending
+                                  </span>
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openHoursManager(v)}
+                                className="text-[11px] font-semibold text-[#D71920] hover:underline"
+                              >
+                                Adjust Hours
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-[11px] text-[#6B7280]">
+                            {v.uid ? `UID linked (${v.uid.slice(0, 8)}...)` : 'Not UID-linked'}
+                          </td>
+                          <td className="px-4 py-3">
+                            <select
+                              value={v.membershipStatus}
+                              onChange={(e) => handleMembershipChange(v, e.target.value as MembershipStatus)}
+                              className="px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-md bg-white"
+                            >
+                              <option value="Active">Active</option>
+                              <option value="Suspended">Suspended</option>
+                              <option value="Alumni">Alumni</option>
+                              <option value="Inactive">Inactive</option>
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
           </div>
         </div>
-      )}
     </div>
   );
 };

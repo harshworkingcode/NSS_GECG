@@ -7,13 +7,11 @@ import {
   extractYouTubeEmbedUrl,
   formatCertificateId,
   formatVolunteerId,
-  generateApplicationReference,
   isSafeUrl,
   sanitizeCsvCell,
   toPublicCertificateVerification,
   validateBloodDonor,
   validateContactForm,
-  validateVolunteerApplication,
   VOLUNTEER_ID_PATTERN,
 } from './validation';
 import {
@@ -34,11 +32,6 @@ test('formatVolunteerId produces institutional format NSS-GECG-YYYY-XXXX', () =>
 
 test('formatCertificateId produces deterministic ID CERT-GECG-YYYY-XXXX', () => {
   assert.equal(formatCertificateId(2026, 7), 'CERT-GECG-2026-0007');
-});
-
-test('generateApplicationReference produces valid alphanumeric reference', () => {
-  const ref = generateApplicationReference(2026, 'ab12cd');
-  assert.equal(ref, 'NSS-APP-2026-AB12CD');
 });
 
 test('computeInitials formats initials without exposing full name', () => {
@@ -63,43 +56,6 @@ test('extractYouTubeEmbedUrl parses watch and short links securely', () => {
     'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'
   );
   assert.equal(extractYouTubeEmbedUrl('https://evil.example.com/watch?v=123'), null);
-});
-
-test('validateVolunteerApplication catches missing fields and accepts valid submission', () => {
-  const invalidErrors = validateVolunteerApplication({
-    fullName: '',
-    studentRegNo: '',
-    rollNo: '',
-    department: '',
-    semester: '',
-    academicBatch: '',
-    mobile: '123',
-    email: 'bad-email',
-    address: 'hi',
-    areasOfInterest: [],
-    motivation: 'short',
-    consentAccepted: false,
-  });
-  assert.ok(invalidErrors.fullName);
-  assert.ok(invalidErrors.mobile);
-  assert.ok(invalidErrors.email);
-  assert.ok(invalidErrors.consentAccepted);
-
-  const validErrors = validateVolunteerApplication({
-    fullName: 'Rohan Kumar',
-    studentRegNo: 'REG2024001',
-    rollNo: '24CSE01',
-    department: 'Computer Science & Engineering',
-    semester: '3rd Semester',
-    academicBatch: '2024-2028',
-    mobile: '9876543210',
-    email: 'rohan@example.com',
-    address: 'GEC Godda Campus Hostel 1, Godda, Jharkhand',
-    areasOfInterest: ['Blood Donation', 'Plantation Drives'],
-    motivation: 'I want to serve rural communities in Godda through structured NSS camps.',
-    consentAccepted: true,
-  });
-  assert.deepEqual(validErrors, {});
 });
 
 test('validateBloodDonor enforces age 18-65 and medical disclaimer consent', () => {
@@ -181,18 +137,18 @@ test('calculateProfileCompletion returns accurate percentage', () => {
 test('SlidingWindowRateLimiter enforces per-key quotas and resets after window expiry', () => {
   const limiter = new SlidingWindowRateLimiter();
   const t0 = 1_700_000_000_000;
-  assert.equal(limiter.checkAndRecord('ip1:register', 2, 10_000, t0).allowed, true);
-  assert.equal(limiter.checkAndRecord('ip1:register', 2, 10_000, t0 + 1000).allowed, true);
+  assert.equal(limiter.checkAndRecord('ip1:blood_donor', 2, 10_000, t0).allowed, true);
+  assert.equal(limiter.checkAndRecord('ip1:blood_donor', 2, 10_000, t0 + 1000).allowed, true);
 
-  const blocked = limiter.checkAndRecord('ip1:register', 2, 10_000, t0 + 2000);
+  const blocked = limiter.checkAndRecord('ip1:blood_donor', 2, 10_000, t0 + 2000);
   assert.equal(blocked.allowed, false);
   assert.ok(blocked.retryAfterSeconds > 0);
 
   // Other key remains unaffected
-  assert.equal(limiter.checkAndRecord('ip2:register', 2, 10_000, t0 + 2000).allowed, true);
+  assert.equal(limiter.checkAndRecord('ip2:blood_donor', 2, 10_000, t0 + 2000).allowed, true);
 
   // Allowed again once window expires
-  assert.equal(limiter.checkAndRecord('ip1:register', 2, 10_000, t0 + 10_001).allowed, true);
+  assert.equal(limiter.checkAndRecord('ip1:blood_donor', 2, 10_000, t0 + 10_001).allowed, true);
 });
 
 test('evaluateSpamSubmission blocks honeypot and sub-1500ms automated submits', () => {

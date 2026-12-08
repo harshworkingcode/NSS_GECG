@@ -2,8 +2,6 @@ export type Language = 'en' | 'hi';
 
 export type UserRole = 'super_admin' | 'admin' | 'programme_officer' | 'volunteer';
 
-export type ApplicationStatus = 'Pending' | 'Under Review' | 'Approved' | 'Rejected';
-
 export type MembershipStatus = 'Active' | 'Suspended' | 'Alumni' | 'Inactive';
 
 export type EventCategory = 'Upcoming' | 'Ongoing' | 'Completed';
@@ -34,37 +32,76 @@ export interface AdminRoleRecord {
   createdAt?: unknown;
 }
 
-export interface VolunteerApplication {
+export type HourVerificationStatus = 'Pending' | 'Approved' | 'Rejected';
+
+export type HourAuditAction =
+  | 'ATTENDANCE_RECORDED'
+  | 'HOURS_APPROVED'
+  | 'HOURS_REJECTED'
+  | 'HOURS_CORRECTED'
+  | 'ADJUSTMENT_UPDATED'
+  | 'RULES_UPDATED';
+
+export interface ServiceHourMilestone {
   id: string;
-  referenceNumber: string;
-  applicantUid?: string;
-  fullName: string;
-  studentRegNo: string;
-  rollNo: string;
-  department: string;
-  semester: string;
-  academicBatch: string;
-  mobile: string;
-  email: string;
-  address: string;
-  areasOfInterest: string[];
-  previousExperience?: string;
-  motivation: string;
-  profilePictureUrl?: string;
-  consentAccepted: boolean;
-  status: ApplicationStatus;
-  reviewNotes?: string;
-  createdAt?: unknown;
+  label: string;
+  labelHi?: string;
+  targetHours: number;
+}
+
+export interface ServiceHoursRulesConfig {
+  maxHoursPerEvent: number;
+  defaultEventHours: number;
+  eligibleStatuses: Array<'Present' | 'Absent' | 'Excused'>;
+  requireApproval: boolean;
+  allowPartialHours: boolean;
+  officialTargetHours: number | null;
+  officialTargetLabel?: string;
+  officialTargetLabelHi?: string;
+  milestones: ServiceHourMilestone[];
+  correctionPolicyNote?: string;
+  updatedBy?: string;
   updatedAt?: unknown;
 }
 
-export interface ApplicationTracker {
-  referenceNumber: string;
-  applicantInitials: string;
-  department: string;
-  status: ApplicationStatus;
-  reviewNote?: string;
-  submittedDate: string;
+export interface HourAuditLog {
+  id: string;
+  targetUid: string;
+  volunteerDocId?: string;
+  volunteerId?: string;
+  volunteerName: string;
+  eventId?: string;
+  eventTitle?: string;
+  action: HourAuditAction;
+  previousStatus?: string;
+  newStatus?: string;
+  previousHours?: number;
+  newHours: number;
+  reason: string;
+  performedByUid: string;
+  performedByEmail: string;
+  performedByRole: UserRole;
+  createdAt?: unknown;
+}
+
+export interface ServiceHourFilterState {
+  year: string;
+  category: string;
+  verificationStatus: 'All' | HourVerificationStatus;
+  dateFrom: string;
+  dateTo: string;
+}
+
+export interface VerifiedHourRecord {
+  eventId?: string;
+  eventTitle: string;
+  eventCategory?: string;
+  eventDate: string;
+  status: 'Present' | 'Absent' | 'Excused' | 'Adjustment';
+  hoursCredited: number;
+  verificationStatus?: HourVerificationStatus;
+  verificationNote?: string;
+  verifiedByName?: string;
 }
 
 export interface VolunteerProfile {
@@ -84,7 +121,42 @@ export interface VolunteerProfile {
   areasOfInterest?: string[];
   membershipStatus: MembershipStatus;
   joinedDate: string;
+  /** @deprecated Removed redundant individual hours password feature in favor of Firebase Auth UID. Kept optional for legacy docs. */
+  hoursAccessKey?: string;
+  attendanceHours?: number;
+  adjustmentHours?: number;
+  eventsAttendedCount?: number;
+  verifiedHourRecords?: VerifiedHourRecord[];
   createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PublicVolunteerHoursRecord {
+  eventId?: string;
+  eventTitle: string;
+  eventCategory: string;
+  eventDate: string;
+  status: 'Present' | 'Absent' | 'Excused' | 'Adjustment';
+  hoursCredited: number;
+  verificationStatus: HourVerificationStatus;
+}
+
+export interface PublicVolunteerHoursLedger {
+  volunteerId: string;
+  fullName: string;
+  department: string;
+  batch: string;
+  semester: string;
+  membershipStatus: MembershipStatus;
+  attendanceHours: number;
+  adjustmentHours: number;
+  totalHours: number;
+  pendingHours: number;
+  pendingCount: number;
+  rejectedCount: number;
+  eventsAttendedCount: number;
+  lastUpdatedIso: string;
+  records: PublicVolunteerHoursRecord[];
   updatedAt?: unknown;
 }
 
@@ -95,6 +167,9 @@ export interface NssEvent {
   description: string;
   descriptionHi?: string;
   category: EventCategory;
+  activityCategory?: string;
+  allocatedHours?: number;
+  maxHours?: number;
   coverImage?: string;
   date: string;
   startTime: string;
@@ -130,12 +205,20 @@ export interface AttendanceRecord {
   id: string;
   eventId: string;
   eventTitle: string;
+  eventCategory?: string;
   eventDate: string;
   uid: string;
   volunteerId?: string;
   volunteerName: string;
   status: 'Present' | 'Absent' | 'Excused';
   hoursCredited: number;
+  verificationStatus?: HourVerificationStatus;
+  verifiedBy?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  verificationNote?: string;
+  isCorrected?: boolean;
+  lastCorrectionReason?: string;
   markedBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -368,17 +451,6 @@ export interface SiteLegalContent {
   termsConditions: string;
   termsConditionsHi: string;
   lastUpdated: string;
-}
-
-export interface VolunteerNotification {
-  id: string;
-  recipientUid: string;
-  title: string;
-  titleHi?: string;
-  message: string;
-  messageHi?: string;
-  read: boolean;
-  createdAt?: unknown;
 }
 
 export type BlogPublishStatus = 'Draft' | 'Published' | 'Scheduled';

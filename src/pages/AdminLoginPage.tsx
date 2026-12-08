@@ -378,10 +378,10 @@ export const AdminLoginPage: React.FC = () => {
 
               <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
                 <Link
-                  to="/volunteer"
+                  to="/"
                   className="flex-1 py-2 px-3 bg-[#14213D] text-white text-xs font-semibold rounded-md text-center"
                 >
-                  Volunteer Portal
+                  Return to Home
                 </Link>
                 <button
                   type="button"
