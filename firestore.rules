@@ -400,6 +400,36 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidLatestUpdate(data) {
+      return data.keys().hasAll([
+          'category', 'title', 'publishedDate', 'priority', 'pinned',
+          'publishStatus', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'category', 'title', 'titleHi', 'summary', 'summaryHi',
+          'publishedDate', 'expiryDate', 'priority', 'pinned', 'publishStatus',
+          'venue', 'eventTime', 'actionUrl', 'attachmentUrl', 'actionLabel',
+          'createdAt', 'updatedAt'
+        ])
+        && data.category in ['Announcement', 'UpcomingEvent']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && (!('titleHi' in data) || (data.titleHi is string && data.titleHi.size() <= 240))
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 2000))
+        && (!('summaryHi' in data) || (data.summaryHi is string && data.summaryHi.size() <= 2400))
+        && data.publishedDate is string && data.publishedDate.size() >= 4 && data.publishedDate.size() <= 30
+        && (!('expiryDate' in data) || (data.expiryDate is string && data.expiryDate.size() <= 30))
+        && data.priority is number && data.priority >= 0 && data.priority <= 1000
+        && data.pinned is bool
+        && data.publishStatus in ['Published', 'Draft', 'Archived']
+        && (!('venue' in data) || (data.venue is string && data.venue.size() <= 200))
+        && (!('eventTime' in data) || (data.eventTime is string && data.eventTime.size() <= 40))
+        && (!('actionUrl' in data) || isSafeHttpOrRelativeUrl(data.actionUrl))
+        && (!('attachmentUrl' in data) || isSafeHttpOrRelativeUrl(data.attachmentUrl))
+        && (!('actionLabel' in data) || (data.actionLabel is string && data.actionLabel.size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAchievement(data) {
       return data.keys().hasAll(['title', 'description', 'date', 'awardCategory', 'publishStatus', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['title', 'titleHi', 'description', 'descriptionHi', 'date', 'awardCategory', 'recipient', 'associatedEvent', 'imageUrl', 'publishStatus', 'createdAt', 'updatedAt'])
@@ -947,6 +977,22 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(noticeId) && isAdmin();
+    }
+
+    match /latestUpdates/{updateId} {
+      allow get: if isValidId(updateId) && (existing().publishStatus == 'Published' || isStaff());
+      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow create: if isValidId(updateId)
+        && isStaff()
+        && isValidLatestUpdate(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(updateId)
+        && isStaff()
+        && isValidLatestUpdate(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(updateId) && isAdmin();
     }
 
     match /achievements/{achievementId} {

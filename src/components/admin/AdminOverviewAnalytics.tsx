@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -8,7 +8,17 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts';
-import { Users, Calendar, Award, FileText, Mail, CheckCircle2 } from 'lucide-react';
+import {
+  Users,
+  Calendar,
+  Award,
+  FileText,
+  Mail,
+  CheckCircle2,
+  Eye,
+  TrendingUp,
+} from 'lucide-react';
+import { fetchAdminVisitorAnalytics } from '../../firebase/services';
 import type {
   AttendanceRecord,
   CertificateRecord,
@@ -16,6 +26,8 @@ import type {
   NssActivity,
   NssEvent,
   ServiceHoursRulesConfig,
+  UserRole,
+  VisitorAdminAnalytics,
   VolunteerProfile,
 } from '../../types/nss';
 import {
@@ -33,6 +45,7 @@ export type AdminTabKey =
   | 'serviceHours'
   | 'volunteers'
   | 'certificates'
+  | 'latestUpdates'
   | 'gallery'
   | 'notices'
   | 'blog'
@@ -46,6 +59,7 @@ export type AdminTabKey =
 
 interface OverviewAnalyticsProps {
   mode: 'overview' | 'analytics';
+  userRole?: UserRole;
   volunteers: VolunteerProfile[];
   activities: NssActivity[];
   events: NssEvent[];
@@ -58,6 +72,7 @@ interface OverviewAnalyticsProps {
 
 export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
   mode,
+  userRole = 'programme_officer',
   volunteers,
   activities,
   events,
@@ -67,6 +82,25 @@ export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
   serviceHoursRules = DEFAULT_SERVICE_HOURS_RULES,
   onNavigateTab,
 }) => {
+  const [visitorAnalytics, setVisitorAnalytics] = useState<VisitorAdminAnalytics | null>(null);
+  const [loadingVisitors, setLoadingVisitors] = useState(false);
+
+  useEffect(() => {
+    if (mode !== 'analytics') return;
+    let cancelled = false;
+    setLoadingVisitors(true);
+    void fetchAdminVisitorAnalytics()
+      .then((res) => {
+        if (!cancelled) setVisitorAnalytics(res);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVisitors(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
+
   const activeVolunteers = volunteers.filter((v) => v.membershipStatus === 'Active').length;
   const upcomingEvents = events.filter((e) => e.category === 'Upcoming' || e.category === 'Ongoing').length;
   const completedEvents = events.filter((e) => e.category === 'Completed').length;
@@ -276,8 +310,110 @@ export const AdminOverviewAnalytics: React.FC<OverviewAnalyticsProps> = ({
     );
   }
 
+  const canViewTrendChart = userRole === 'super_admin' || userRole === 'admin';
+  const visitorKpis = [
+    {
+      label: 'Total Tracked Visits',
+      value: visitorAnalytics?.totalVisits ?? 0,
+      hint: '30-min session cooldown',
+    },
+    {
+      label: 'Unique Visitor Sessions',
+      value: visitorAnalytics?.uniqueVisitors ?? 0,
+      hint: 'Distinct signed session cookies',
+    },
+    {
+      label: "Today's Visits",
+      value: visitorAnalytics?.todayVisits ?? 0,
+      hint: 'UTC date tally',
+    },
+    {
+      label: 'Last 7 Days Visits',
+      value: visitorAnalytics?.last7DaysVisits ?? 0,
+      hint: 'Rolling 7-day traffic',
+    },
+  ];
+
   return (
     <div className="space-y-6">
+      {/* Website Visitor Analytics Panel */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="w-9 h-9 rounded-lg bg-[#F3F5F7] border border-slate-200 flex items-center justify-center text-[#14213D]">
+              <Eye className="w-4 h-4 text-[#D71920]" aria-hidden="true" />
+            </span>
+            <div>
+              <h3 className="font-heading text-base font-semibold text-[#14213D]">
+                Website Visitor Analytics
+              </h3>
+              <p className="text-xs text-[#6B7280]">
+                Backend-tracked visitor counter with 30-minute cookie deduplication (cannot be tampered with from browser).
+              </p>
+            </div>
+          </div>
+          {loadingVisitors && (
+            <span className="text-xs font-medium text-[#6B7280]">Loading live stats...</span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          {visitorKpis.map((item) => (
+            <div
+              key={item.label}
+              className="bg-[#F3F5F7]/75 border border-slate-200 rounded-lg p-4"
+            >
+              <p className="text-xs font-semibold text-[#4B5563]">{item.label}</p>
+              <p className="mt-1.5 font-heading text-2xl font-bold text-[#14213D] tabular-nums">
+                {item.value.toLocaleString('en-IN')}
+              </p>
+              <p className="mt-1 text-[11px] text-[#6B7280]">{item.hint}</p>
+            </div>
+          ))}
+        </div>
+
+        {canViewTrendChart ? (
+          <div>
+            <div className="flex items-center gap-2 mb-3">
+              <TrendingUp className="w-4 h-4 text-[#D71920]" aria-hidden="true" />
+              <h4 className="font-heading text-sm font-semibold text-[#14213D]">
+                Daily Visitor Traffic Trend (Last 30 Days)
+              </h4>
+            </div>
+            {!visitorAnalytics || visitorAnalytics.dailySeries.length === 0 ? (
+              <p className="text-xs text-[#6B7280] py-6 text-center bg-[#F3F5F7] rounded-lg">
+                Daily visitor trend data will populate automatically as homepage visits are recorded.
+              </p>
+            ) : (
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={visitorAnalytics.dailySeries}
+                    margin={{ top: 10, right: 16, left: 0, bottom: 16 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                    <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#252525' }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#252525' }} />
+                    <Tooltip />
+                    <Bar dataKey="visits" name="Visits" fill="#14213D" radius={[4, 4, 0, 0]} />
+                    <Bar
+                      dataKey="uniqueSessions"
+                      name="Unique Sessions"
+                      fill="#D71920"
+                      radius={[4, 4, 0, 0]}
+                    />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-[#6B7280] bg-[#F3F5F7] border border-slate-200 rounded-lg p-3.5">
+            Detailed 30-day session breakdown charts are restricted to Unit Administrators and Super Admins.
+          </p>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white border border-slate-200 rounded-xl p-6">
           <h3 className="font-heading text-base font-semibold text-[#14213D] mb-4">

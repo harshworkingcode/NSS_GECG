@@ -342,7 +342,9 @@ export const MyHoursPage: React.FC<MyHoursPageProps> = ({ settings = DEFAULT_SET
                 <div>
                   <span className="text-[#6B7280] block">{t.myHours.batchSemesterLabel}</span>
                   <span className="mt-0.5 font-semibold text-[#14213D] block">
-                    {ledger.batch} · {ledger.semester}
+                    {[ledger.batch, ledger.semester]
+                      .filter((part) => part && part !== '—')
+                      .join(' · ') || '—'}
                   </span>
                 </div>
                 <div>

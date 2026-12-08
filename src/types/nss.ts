@@ -404,6 +404,32 @@ export interface SiteStatistics {
   totalEvents: number;
   communityOutreachInitiatives: number;
   bloodDonationInitiatives: number;
+  totalVerifiedHours?: number;
+}
+
+export interface VisitorPublicStats {
+  totalVisits: number;
+  uniqueVisitors: number;
+}
+
+export interface VisitorDailyPoint {
+  date: string;
+  visits: number;
+  uniqueSessions: number;
+}
+
+export interface VisitorAdminAnalytics extends VisitorPublicStats {
+  todayVisits: number;
+  todayUniqueVisitors: number;
+  last7DaysVisits: number;
+  lastVisitAt: string | null;
+  role: UserRole | null;
+  dailySeries: VisitorDailyPoint[];
+  metricDefinitions: {
+    totalVisits: string;
+    uniqueVisitors: string;
+    deduplicationWindowMinutes: number;
+  };
 }
 
 export interface SiteContactInfo {
@@ -451,6 +477,30 @@ export interface SiteLegalContent {
   termsConditions: string;
   termsConditionsHi: string;
   lastUpdated: string;
+}
+
+export type LatestUpdateCategory = 'Announcement' | 'UpcomingEvent';
+export type LatestUpdatePublishStatus = 'Published' | 'Draft' | 'Archived';
+
+export interface LatestUpdateItem {
+  id: string;
+  title: string;
+  titleHi?: string;
+  summary: string;
+  summaryHi?: string;
+  category: LatestUpdateCategory;
+  publishedDate: string;
+  expiryDate?: string;
+  priority: number;
+  pinned: boolean;
+  publishStatus: LatestUpdatePublishStatus;
+  venue?: string;
+  eventTime?: string;
+  actionUrl?: string;
+  attachmentUrl?: string;
+  actionLabel?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export type BlogPublishStatus = 'Draft' | 'Published' | 'Scheduled';
@@ -616,6 +666,7 @@ export type ObjectiveIconKey =
 export interface NssObjectiveItem {
   id: string;
   icon: ObjectiveIconKey;
+  imageUrl?: string;
   title: string;
   titleHi: string;
   description: string;
@@ -629,9 +680,13 @@ export interface CollaboratorItem {
   nameHi?: string;
   logoUrl: string;
   websiteUrl?: string;
+  description?: string;
+  descriptionHi?: string;
   displayOrder: number;
   active: boolean;
 }
+
+export type VoiceContributorType = 'Volunteer' | 'Office Bearer' | 'Programme Officer' | 'Faculty';
 
 export interface ProfessorMessageItem {
   id: string;
@@ -640,11 +695,13 @@ export interface ProfessorMessageItem {
   designationHi?: string;
   department: string;
   departmentHi?: string;
+  contributorType?: VoiceContributorType;
   photoUrl: string;
   quote: string;
   quoteHi?: string;
   displayOrder: number;
   published: boolean;
+  consentApproved?: boolean;
 }
 
 export interface HeroSlidesDoc {
@@ -662,5 +719,3 @@ export interface CollaboratorsDoc {
 export interface ProfessorMessagesDoc {
   items: ProfessorMessageItem[];
 }
-
-

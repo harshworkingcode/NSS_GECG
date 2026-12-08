@@ -23,6 +23,7 @@ import {
   resolveAttendanceVerificationStatus,
 } from '../../utils/hours';
 import { buildCsvContent, isSafeUrl } from '../../utils/validation';
+import { AdminImageField } from './AdminImageField';
 
 function triggerCsvDownload(filename: string, headers: string[], rows: unknown[][]) {
   const csv = buildCsvContent(headers, rows);
@@ -273,26 +274,23 @@ export const AdminActivitiesPanel: React.FC<ActivitiesPanelProps> = ({
                 <option value="Draft">Draft</option>
               </select>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#14213D] mb-1">Cover Image URL</label>
-              <input
-                type="text"
-                value={form.coverImage}
-                onChange={(e) => setForm({ ...form, coverImage: e.target.value })}
-                placeholder="https://..."
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#14213D] mb-1">Report Document URL</label>
-              <input
-                type="text"
-                value={form.reportUrl}
-                onChange={(e) => setForm({ ...form, reportUrl: e.target.value })}
-                placeholder="https://..."
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-              />
-            </div>
+            <AdminImageField
+              label="Cover Image (Upload or URL)"
+              value={form.coverImage}
+              onChange={(url) => setForm({ ...form, coverImage: url })}
+              section="activities"
+              placeholder="https://..."
+              onFeedback={onFeedback}
+            />
+            <AdminImageField
+              label="Report Document (PDF / Image Upload or URL)"
+              value={form.reportUrl}
+              onChange={(url) => setForm({ ...form, reportUrl: url })}
+              section="activities"
+              placeholder="https://..."
+              buttonLabel="Upload PDF"
+              onFeedback={onFeedback}
+            />
             <div className="md:col-span-2">
               <label className="block text-xs font-semibold text-[#14213D] mb-1">
                 Additional Gallery Image URLs (comma separated)
@@ -757,15 +755,14 @@ export const AdminEventsPanel: React.FC<EventsPanelProps> = ({
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
               />
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-[#14213D] mb-1">Cover Image URL</label>
-              <input
-                type="text"
-                value={form.coverImage}
-                onChange={(e) => setForm({ ...form, coverImage: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-              />
-            </div>
+            <AdminImageField
+              label="Cover Image (Upload or URL)"
+              value={form.coverImage}
+              onChange={(url) => setForm({ ...form, coverImage: url })}
+              section="activities"
+              placeholder="https://..."
+              onFeedback={onFeedback}
+            />
             <div className="md:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-[#14213D] mb-1">Description (English) *</label>

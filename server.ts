@@ -20,11 +20,32 @@ import {
   normalizeServiceHoursRules,
   validateServiceHourEntry,
 } from './src/utils/hours.ts';
+import {
+  buildVisitorAnalyticsSummary,
+  createEmptyVisitorAnalytics,
+  isValidVisitorSessionId,
+  recordVisitorSessionEvent,
+  VISITOR_COOKIE_NAME,
+  type PersistedVisitorAnalytics,
+} from './src/utils/visitorAnalytics.ts';
+import {
+  buildCoordinatorEntryDedupeKey,
+  buildCoordinatorPublicLedger,
+  MAX_COORDINATOR_CSV_ROWS,
+  summarizeCoordinatorVolunteers,
+  validateCoordinatorRowInput,
+  type CoordinatorHourEntry,
+} from './src/utils/coordinatorHours.ts';
+import {
+  isValidVolunteerLookupId,
+  normalizeVolunteerIdInput,
+} from './src/utils/validation.ts';
 import type {
   MerchandiseProduct,
   NssEvent,
   ServiceHoursRulesConfig,
   StoreSettings,
+  UserRole,
 } from './src/types/nss.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -280,6 +301,325 @@ function resolveClientIp(req: express.Request): string {
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
+const ANALYTICS_DATA_DIR = path.resolve(__dirname, '.data');
+const ANALYTICS_FILE_PATH = path.join(ANALYTICS_DATA_DIR, 'visitor-analytics.json');
+const sessionLastTrackedMap = new Map<string, number>();
+
+function loadPersistedVisitorAnalytics(): PersistedVisitorAnalytics {
+  try {
+    if (!fs.existsSync(ANALYTICS_FILE_PATH)) {
+      return createEmptyVisitorAnalytics();
+    }
+    const raw = JSON.parse(fs.readFileSync(ANALYTICS_FILE_PATH, 'utf8')) as Partial<PersistedVisitorAnalytics>;
+    return {
+      totalVisits: Math.max(0, Number(raw.totalVisits || 0)),
+      uniqueVisitors: Math.max(0, Number(raw.uniqueVisitors || 0)),
+      lastVisitAt: typeof raw.lastVisitAt === 'string' ? raw.lastVisitAt : null,
+      knownVisitorIds: Array.isArray(raw.knownVisitorIds) ? raw.knownVisitorIds.map(String) : [],
+      daily: raw.daily && typeof raw.daily === 'object' ? raw.daily : {},
+    };
+  } catch {
+    return createEmptyVisitorAnalytics();
+  }
+}
+
+const visitorAnalyticsState: PersistedVisitorAnalytics = loadPersistedVisitorAnalytics();
+let analyticsWriteQueue: Promise<void> = Promise.resolve();
+
+function scheduleAnalyticsPersist(): void {
+  const snapshot = JSON.stringify(visitorAnalyticsState);
+  analyticsWriteQueue = analyticsWriteQueue
+    .then(async () => {
+      await fs.promises.mkdir(ANALYTICS_DATA_DIR, { recursive: true });
+      const tmpFile = `${ANALYTICS_FILE_PATH}.tmp`;
+      await fs.promises.writeFile(tmpFile, snapshot, 'utf8');
+      await fs.promises.rename(tmpFile, ANALYTICS_FILE_PATH);
+    })
+    .catch((err) => {
+      console.error('Failed to persist visitor analytics:', err);
+    });
+}
+
+// ============================================================================
+// COORDINATOR PASSCODE AUTH & SERVICE HOURS STORE (.data/)
+// ============================================================================
+
+const COORDINATOR_AUTH_FILE_PATH = path.join(ANALYTICS_DATA_DIR, 'coordinator-auth.json');
+const COORDINATOR_HOURS_FILE_PATH = path.join(ANALYTICS_DATA_DIR, 'coordinator-hours.json');
+const COORDINATOR_TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
+
+interface PersistedCoordinatorAuth {
+  passcodeSalt: string;
+  passcodeHash: string;
+  tokenSigningSecret: string;
+  updatedAt: string;
+}
+
+interface PersistedCoordinatorHoursStore {
+  entries: CoordinatorHourEntry[];
+  updatedAt: string;
+}
+
+function loadCoordinatorAuthState(): PersistedCoordinatorAuth {
+  try {
+    if (fs.existsSync(COORDINATOR_AUTH_FILE_PATH)) {
+      const raw = JSON.parse(
+        fs.readFileSync(COORDINATOR_AUTH_FILE_PATH, 'utf8')
+      ) as Partial<PersistedCoordinatorAuth>;
+      const secret =
+        typeof raw.tokenSigningSecret === 'string' && raw.tokenSigningSecret.length >= 64
+          ? raw.tokenSigningSecret
+          : crypto.randomBytes(32).toString('hex');
+      const state: PersistedCoordinatorAuth = {
+        passcodeSalt: typeof raw.passcodeSalt === 'string' ? raw.passcodeSalt : '',
+        passcodeHash: typeof raw.passcodeHash === 'string' ? raw.passcodeHash : '',
+        tokenSigningSecret: secret,
+        updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+      };
+      if (secret !== raw.tokenSigningSecret) {
+        fs.mkdirSync(ANALYTICS_DATA_DIR, { recursive: true });
+        fs.writeFileSync(COORDINATOR_AUTH_FILE_PATH, JSON.stringify(state), 'utf8');
+      }
+      return state;
+    }
+  } catch {
+    // Fall through to fresh auth state initialization
+  }
+  const initialState: PersistedCoordinatorAuth = {
+    passcodeSalt: '',
+    passcodeHash: '',
+    tokenSigningSecret: crypto.randomBytes(32).toString('hex'),
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    fs.mkdirSync(ANALYTICS_DATA_DIR, { recursive: true });
+    fs.writeFileSync(COORDINATOR_AUTH_FILE_PATH, JSON.stringify(initialState), 'utf8');
+  } catch {
+    // Ephemeral fallback if disk is read-only
+  }
+  return initialState;
+}
+
+function loadCoordinatorHoursStore(): PersistedCoordinatorHoursStore {
+  try {
+    if (!fs.existsSync(COORDINATOR_HOURS_FILE_PATH)) {
+      return { entries: [], updatedAt: '' };
+    }
+    const raw = JSON.parse(
+      fs.readFileSync(COORDINATOR_HOURS_FILE_PATH, 'utf8')
+    ) as Partial<PersistedCoordinatorHoursStore>;
+    const entries = Array.isArray(raw.entries)
+      ? raw.entries
+          .map((item) => {
+            const check = validateCoordinatorRowInput(item || {});
+            if (!check.ok) return null;
+            return {
+              id:
+                typeof item.id === 'string' && item.id.trim()
+                  ? item.id.trim().slice(0, 64)
+                  : `coord_${crypto.randomBytes(6).toString('hex')}`,
+              ...check.value,
+              updatedAt:
+                typeof item.updatedAt === 'string' && item.updatedAt.trim()
+                  ? item.updatedAt.trim().slice(0, 40)
+                  : new Date().toISOString(),
+            } satisfies CoordinatorHourEntry;
+          })
+          .filter((x): x is CoordinatorHourEntry => x !== null)
+      : [];
+    return {
+      entries,
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+    };
+  } catch {
+    return { entries: [], updatedAt: '' };
+  }
+}
+
+const coordinatorAuthState: PersistedCoordinatorAuth = loadCoordinatorAuthState();
+const coordinatorHoursStore: PersistedCoordinatorHoursStore = loadCoordinatorHoursStore();
+let coordinatorAuthWriteQueue: Promise<void> = Promise.resolve();
+let coordinatorHoursWriteQueue: Promise<void> = Promise.resolve();
+
+function persistCoordinatorAuth(): Promise<void> {
+  const snapshot = JSON.stringify(coordinatorAuthState);
+  coordinatorAuthWriteQueue = coordinatorAuthWriteQueue
+    .then(async () => {
+      await fs.promises.mkdir(ANALYTICS_DATA_DIR, { recursive: true });
+      const tmpFile = `${COORDINATOR_AUTH_FILE_PATH}.tmp`;
+      await fs.promises.writeFile(tmpFile, snapshot, 'utf8');
+      await fs.promises.rename(tmpFile, COORDINATOR_AUTH_FILE_PATH);
+    })
+    .catch((err) => {
+      console.error('Failed to persist coordinator auth config:', err);
+    });
+  return coordinatorAuthWriteQueue;
+}
+
+function persistCoordinatorHours(): Promise<void> {
+  const snapshot = JSON.stringify(coordinatorHoursStore);
+  coordinatorHoursWriteQueue = coordinatorHoursWriteQueue
+    .then(async () => {
+      await fs.promises.mkdir(ANALYTICS_DATA_DIR, { recursive: true });
+      const tmpFile = `${COORDINATOR_HOURS_FILE_PATH}.tmp`;
+      await fs.promises.writeFile(tmpFile, snapshot, 'utf8');
+      await fs.promises.rename(tmpFile, COORDINATOR_HOURS_FILE_PATH);
+    })
+    .catch((err) => {
+      console.error('Failed to persist coordinator hours store:', err);
+    });
+  return coordinatorHoursWriteQueue;
+}
+
+function getCoordinatorPasscodePolicy(): {
+  configured: boolean;
+  source: 'env' | 'setup' | 'unconfigured';
+} {
+  const envPasscode = (process.env.NSS_COORDINATOR_PASSCODE || '').trim();
+  if (envPasscode.length > 0) {
+    return { configured: true, source: 'env' };
+  }
+  if (coordinatorAuthState.passcodeHash && coordinatorAuthState.passcodeSalt) {
+    return { configured: true, source: 'setup' };
+  }
+  return { configured: false, source: 'unconfigured' };
+}
+
+function hashCoordinatorPasscode(password: string): { salt: string; hash: string } {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash: derived };
+}
+
+function verifyCoordinatorPasscode(candidate: string): boolean {
+  const policy = getCoordinatorPasscodePolicy();
+  if (!policy.configured) return false;
+  if (policy.source === 'env') {
+    const envPasscode = (process.env.NSS_COORDINATOR_PASSCODE || '').trim();
+    return timingSafeSecretEqual(candidate, envPasscode);
+  }
+  try {
+    const expectedBuf = Buffer.from(coordinatorAuthState.passcodeHash, 'hex');
+    const derivedBuf = crypto.scryptSync(candidate, coordinatorAuthState.passcodeSalt, 64);
+    return expectedBuf.length === derivedBuf.length && crypto.timingSafeEqual(derivedBuf, expectedBuf);
+  } catch {
+    return false;
+  }
+}
+
+function issueCoordinatorSessionToken(): { token: string; expiresAt: string } {
+  const now = Date.now();
+  const exp = now + COORDINATOR_TOKEN_TTL_MS;
+  const payload = {
+    role: 'coordinator' as const,
+    iat: now,
+    exp,
+    jti: crypto.randomUUID(),
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', coordinatorAuthState.tokenSigningSecret)
+    .update(encodedPayload)
+    .digest('base64url');
+  return {
+    token: `${encodedPayload}.${sig}`,
+    expiresAt: new Date(exp).toISOString(),
+  };
+}
+
+function verifyCoordinatorSessionToken(token: string | null): boolean {
+  if (!token) return false;
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [encodedPayload, providedSig] = parts;
+  if (!encodedPayload || !providedSig) return false;
+  try {
+    const expectedSig = crypto
+      .createHmac('sha256', coordinatorAuthState.tokenSigningSecret)
+      .update(encodedPayload)
+      .digest('base64url');
+    const sigBuf = Buffer.from(providedSig, 'utf8');
+    const expBuf = Buffer.from(expectedSig, 'utf8');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return false;
+    }
+    const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as {
+      role?: string;
+      exp?: number;
+    };
+    return parsed.role === 'coordinator' && typeof parsed.exp === 'number' && parsed.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function requireCoordinatorAuth(req: express.Request, res: express.Response): boolean {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = extractBearerToken(req);
+  if (!verifyCoordinatorSessionToken(token)) {
+    res.status(401).json({ error: 'Coordinator password session required or expired. Please unlock /admin again.' });
+    return false;
+  }
+  return true;
+}
+
+function makeCoordinatorEntryId(): string {
+  return `coord_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        out[key] = decodeURIComponent(val);
+      } catch {
+        out[key] = val;
+      }
+    }
+  }
+  return out;
+}
+
+async function resolveVerifiedStaffRole(
+  uid: string,
+  email: string,
+  idToken: string
+): Promise<UserRole | null> {
+  if (!FIREBASE_PROJECT_ID) return null;
+  try {
+    const adminUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/admins/${encodeURIComponent(uid)}`;
+    const resp = await fetch(adminUrl, {
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+    if (resp.ok) {
+      const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
+      const fields = decodeFirestoreFields(docJson.fields);
+      const role = fields.role;
+      if (role === 'super_admin' || role === 'admin' || role === 'programme_officer') {
+        return role;
+      }
+    }
+    if (email.toLowerCase() === DEFAULT_BOOTSTRAP_EMAIL) {
+      const lockUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/system/superAdminSetup`;
+      const lockResp = await fetch(lockUrl, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      if (!lockResp.ok) {
+        return 'super_admin';
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -298,7 +638,15 @@ async function startServer() {
     next();
   });
 
-  app.use(express.json({ limit: '32kb' }));
+  const smallJsonParser = express.json({ limit: '32kb' });
+  const importJsonParser = express.json({ limit: '2mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/coordinator/hours/import') {
+      importJsonParser(req, res, next);
+      return;
+    }
+    smallJsonParser(req, res, next);
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'nss-gec-godda-security-gateway' });
@@ -348,6 +696,103 @@ async function startServer() {
       allowed: true,
       remaining: decision.remaining,
     });
+  });
+
+  // Official NSS GEC Godda Website Visitor Analytics (Privacy-Safe, Session-Deduplicated)
+  app.get('/api/analytics/public-stats', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      totalVisits: visitorAnalyticsState.totalVisits,
+      uniqueVisitors: visitorAnalyticsState.uniqueVisitors,
+    });
+  });
+
+  app.post('/api/analytics/visit', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cookies = parseCookies(req.headers.cookie);
+    const existingCookie = cookies[VISITOR_COOKIE_NAME];
+    const hasValidCookie = isValidVisitorSessionId(existingCookie);
+    const clientIp = resolveClientIp(req);
+
+    if (!hasValidCookie) {
+      // Rate-limit new anonymous session cookie minting per IP to deter synthetic inflation
+      const mintDecision = limiter.checkAndRecord(`visitor_mint:${clientIp}`, 15, 60 * 1000);
+      if (!mintDecision.allowed) {
+        res.json({
+          tracked: false,
+          totalVisits: visitorAnalyticsState.totalVisits,
+          uniqueVisitors: visitorAnalyticsState.uniqueVisitors,
+        });
+        return;
+      }
+    }
+
+    const visitorId = hasValidCookie ? existingCookie : crypto.randomUUID().replace(/-/g, '_');
+    if (!hasValidCookie) {
+      const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https');
+      const cookieAttrs = isHttps
+        ? `${VISITOR_COOKIE_NAME}=${encodeURIComponent(visitorId)}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=None; Partitioned`
+        : `${VISITOR_COOKIE_NAME}=${encodeURIComponent(visitorId)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`;
+      res.setHeader('Set-Cookie', cookieAttrs);
+    }
+
+    const result = recordVisitorSessionEvent({
+      state: visitorAnalyticsState,
+      visitorId,
+      nowMs: Date.now(),
+      sessionLastTrackedMap,
+    });
+
+    if (result.tracked) {
+      scheduleAnalyticsPersist();
+    }
+
+    res.json(result);
+  });
+
+  app.get('/api/analytics/admin-details', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: 'Authentication required to inspect analytics.' });
+      return;
+    }
+
+    try {
+      const decoded = await getAdminAuth().verifyIdToken(token);
+      if (!decoded.email_verified || !decoded.email) {
+        res.status(403).json({ error: 'Verified institutional email required.' });
+        return;
+      }
+      const staffRole = await resolveVerifiedStaffRole(decoded.uid, decoded.email, token);
+      if (!staffRole) {
+        res.status(403).json({ error: 'Authorized unit administrator role required.' });
+        return;
+      }
+
+      const summary = buildVisitorAnalyticsSummary(visitorAnalyticsState);
+      const isAdminOrSuper = staffRole === 'super_admin' || staffRole === 'admin';
+
+      res.json({
+        totalVisits: summary.totalVisits,
+        uniqueVisitors: summary.uniqueVisitors,
+        todayVisits: summary.todayVisits,
+        todayUniqueVisitors: summary.todayUniqueVisitors,
+        last7DaysVisits: summary.last7DaysVisits,
+        lastVisitAt: isAdminOrSuper ? summary.lastVisitAt : null,
+        role: staffRole,
+        dailySeries: isAdminOrSuper ? summary.dailySeries : summary.dailySeries.slice(-7),
+        metricDefinitions: {
+          totalVisits:
+            'Total deduplicated homepage sessions across all time (30-minute cooldown per session cookie prevents page-refresh inflation).',
+          uniqueVisitors:
+            'Distinct browser visitor sessions identified by privacy-safe HttpOnly token without storing raw IP addresses.',
+          deduplicationWindowMinutes: 30,
+        },
+      });
+    } catch {
+      res.status(401).json({ error: 'Invalid or expired Firebase authentication token.' });
+    }
   });
 
   // Admin bootstrap policy metadata (never leaks secret values or PII)
@@ -709,6 +1154,428 @@ async function startServer() {
       return;
     }
     res.json({ verified: true, orderId, paymentId, signature });
+  });
+
+  // ============================================================================
+  // NSS COORDINATOR /admin PASSWORD GATE & HOURS MANAGEMENT API
+  // ============================================================================
+
+  app.get('/api/coordinator/auth/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getCoordinatorPasscodePolicy());
+  });
+
+  app.post('/api/coordinator/auth/setup', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const clientIp = resolveClientIp(req);
+    const rateDecision = limiter.checkAndRecord(`coord_setup:${clientIp}`, 10, 15 * 60 * 1000);
+    if (!rateDecision.allowed) {
+      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+      res.status(429).json({
+        error: `Too many setup attempts. Wait ${rateDecision.retryAfterSeconds} seconds.`,
+      });
+      return;
+    }
+
+    const policy = getCoordinatorPasscodePolicy();
+    if (policy.configured) {
+      res.status(409).json({
+        error: 'Coordinator password is already configured. Please unlock using the existing password.',
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as { password?: unknown };
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ error: 'Choose a coordinator password between 8 and 128 characters.' });
+      return;
+    }
+
+    const { salt, hash } = hashCoordinatorPasscode(password);
+    coordinatorAuthState.passcodeSalt = salt;
+    coordinatorAuthState.passcodeHash = hash;
+    coordinatorAuthState.updatedAt = new Date().toISOString();
+    await persistCoordinatorAuth();
+
+    const session = issueCoordinatorSessionToken();
+    res.json({
+      authenticated: true,
+      ...session,
+      ...getCoordinatorPasscodePolicy(),
+    });
+  });
+
+  app.post('/api/coordinator/auth/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const clientIp = resolveClientIp(req);
+    const rateDecision = limiter.checkAndRecord(`coord_login:${clientIp}`, 10, 15 * 60 * 1000);
+    if (!rateDecision.allowed) {
+      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+      res.status(429).json({
+        error: `Too many login attempts. Wait ${rateDecision.retryAfterSeconds} seconds before trying again.`,
+      });
+      return;
+    }
+
+    const policy = getCoordinatorPasscodePolicy();
+    if (!policy.configured) {
+      res.status(409).json({
+        error: 'Coordinator password has not been set up yet. Complete first-time password setup.',
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as { password?: unknown };
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!password || !verifyCoordinatorPasscode(password)) {
+      res.status(401).json({ error: 'Incorrect coordinator password.' });
+      return;
+    }
+
+    const session = issueCoordinatorSessionToken();
+    res.json({
+      authenticated: true,
+      ...session,
+      ...policy,
+    });
+  });
+
+  app.post('/api/coordinator/auth/change-password', async (req, res) => {
+    if (!requireCoordinatorAuth(req, res)) return;
+    const policy = getCoordinatorPasscodePolicy();
+    if (policy.source === 'env') {
+      res.status(400).json({
+        error: 'Coordinator password is managed via server environment configuration (NSS_COORDINATOR_PASSCODE).',
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      currentPassword?: unknown;
+      newPassword?: unknown;
+    };
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    if (!verifyCoordinatorPasscode(currentPassword)) {
+      res.status(401).json({ error: 'Current coordinator password is incorrect.' });
+      return;
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({ error: 'New coordinator password must be between 8 and 128 characters.' });
+      return;
+    }
+
+    const { salt, hash } = hashCoordinatorPasscode(newPassword);
+    coordinatorAuthState.passcodeSalt = salt;
+    coordinatorAuthState.passcodeHash = hash;
+    coordinatorAuthState.updatedAt = new Date().toISOString();
+    await persistCoordinatorAuth();
+
+    const session = issueCoordinatorSessionToken();
+    res.json({
+      ok: true,
+      ...session,
+    });
+  });
+
+  app.get('/api/coordinator/hours', (req, res) => {
+    if (!requireCoordinatorAuth(req, res)) return;
+    res.json({
+      entries: coordinatorHoursStore.entries,
+      volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
+      updatedAt: coordinatorHoursStore.updatedAt || null,
+    });
+  });
+
+  app.post('/api/coordinator/hours/import', async (req, res) => {
+    if (!requireCoordinatorAuth(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      rows?: unknown[];
+      mode?: 'merge' | 'replace';
+    };
+
+    const rawRows = Array.isArray(body.rows) ? body.rows : [];
+    if (rawRows.length === 0) {
+      res.status(400).json({ error: 'No CSV rows provided for import.' });
+      return;
+    }
+    if (rawRows.length > MAX_COORDINATOR_CSV_ROWS) {
+      res.status(400).json({
+        error: `Import exceeds maximum of ${MAX_COORDINATOR_CSV_ROWS} rows per batch.`,
+      });
+      return;
+    }
+
+    const validatedRows = [];
+    for (let i = 0; i < rawRows.length; i += 1) {
+      const check = validateCoordinatorRowInput((rawRows[i] || {}) as Record<string, unknown>);
+      if (!check.ok) {
+        res.status(400).json({ error: `Row ${i + 1}: ${check.error}` });
+        return;
+      }
+      validatedRows.push(check.value);
+    }
+
+    const nowIso = new Date().toISOString();
+    const mode = body.mode === 'replace' ? 'replace' : 'merge';
+
+    let createdCount = 0;
+    let updatedCount = 0;
+
+    if (mode === 'replace') {
+      const nextEntries: CoordinatorHourEntry[] = validatedRows.map((row) => ({
+        id: makeCoordinatorEntryId(),
+        ...row,
+        updatedAt: nowIso,
+      }));
+      createdCount = nextEntries.length;
+      coordinatorHoursStore.entries = nextEntries;
+    } else {
+      const indexByKey = new Map<string, number>();
+      const working = [...coordinatorHoursStore.entries];
+      working.forEach((entry, idx) => {
+        indexByKey.set(buildCoordinatorEntryDedupeKey(entry), idx);
+      });
+
+      for (const row of validatedRows) {
+        const key = buildCoordinatorEntryDedupeKey(row);
+        const existingIdx = indexByKey.get(key);
+        if (existingIdx !== undefined) {
+          working[existingIdx] = {
+            ...working[existingIdx],
+            ...row,
+            updatedAt: nowIso,
+          };
+          updatedCount += 1;
+        } else {
+          working.push({
+            id: makeCoordinatorEntryId(),
+            ...row,
+            updatedAt: nowIso,
+          });
+          indexByKey.set(key, working.length - 1);
+          createdCount += 1;
+        }
+      }
+      coordinatorHoursStore.entries = working;
+    }
+
+    coordinatorHoursStore.updatedAt = nowIso;
+    await persistCoordinatorHours();
+
+    res.json({
+      importedCount: validatedRows.length,
+      createdCount,
+      updatedCount,
+      entries: coordinatorHoursStore.entries,
+      volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
+      updatedAt: nowIso,
+    });
+  });
+
+  app.post('/api/coordinator/hours/entry', async (req, res) => {
+    if (!requireCoordinatorAuth(req, res)) return;
+    const check = validateCoordinatorRowInput(
+      (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
+    );
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const newEntry: CoordinatorHourEntry = {
+      id: makeCoordinatorEntryId(),
+      ...check.value,
+      updatedAt: nowIso,
+    };
+
+    coordinatorHoursStore.entries = [newEntry, ...coordinatorHoursStore.entries];
+    coordinatorHoursStore.updatedAt = nowIso;
+    await persistCoordinatorHours();
+
+    res.json({
+      entry: newEntry,
+      entries: coordinatorHoursStore.entries,
+      volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
+      updatedAt: nowIso,
+    });
+  });
+
+  app.put('/api/coordinator/hours/entry/:id', async (req, res) => {
+    if (!requireCoordinatorAuth(req, res)) return;
+    const entryId = String(req.params.id || '').trim();
+    const idx = coordinatorHoursStore.entries.findIndex((e) => e.id === entryId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Volunteer hour entry not found.' });
+      return;
+    }
+
+    const check = validateCoordinatorRowInput(
+      (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
+    );
+    if (!check.ok) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: CoordinatorHourEntry = {
+      ...coordinatorHoursStore.entries[idx],
+      ...check.value,
+      updatedAt: nowIso,
+    };
+    coordinatorHoursStore.entries[idx] = updated;
+    coordinatorHoursStore.updatedAt = nowIso;
+    await persistCoordinatorHours();
+
+    res.json({
+      entry: updated,
+      entries: coordinatorHoursStore.entries,
+      volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
+      updatedAt: nowIso,
+    });
+  });
+
+  app.delete('/api/coordinator/hours/entry/:id', async (req, res) => {
+    if (!requireCoordinatorAuth(req, res)) return;
+    const entryId = String(req.params.id || '').trim();
+    const beforeLen = coordinatorHoursStore.entries.length;
+    coordinatorHoursStore.entries = coordinatorHoursStore.entries.filter((e) => e.id !== entryId);
+    if (coordinatorHoursStore.entries.length === beforeLen) {
+      res.status(404).json({ error: 'Volunteer hour entry not found.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    coordinatorHoursStore.updatedAt = nowIso;
+    await persistCoordinatorHours();
+
+    res.json({
+      deletedId: entryId,
+      entries: coordinatorHoursStore.entries,
+      volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
+      updatedAt: nowIso,
+    });
+  });
+
+  app.put('/api/coordinator/hours/volunteer/:volunteerId', async (req, res) => {
+    if (!requireCoordinatorAuth(req, res)) return;
+    const targetVid = normalizeVolunteerIdInput(req.params.volunteerId || '');
+    if (!targetVid || !isValidVolunteerLookupId(targetVid)) {
+      res.status(400).json({ error: 'Invalid Volunteer ID.' });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      newVolunteerId?: unknown;
+      name?: unknown;
+      branchBatch?: unknown;
+    };
+
+    const nextVid = normalizeVolunteerIdInput(String(body.newVolunteerId ?? targetVid));
+    if (!nextVid || !isValidVolunteerLookupId(nextVid)) {
+      res.status(400).json({
+        error: 'Volunteer ID must be 4–40 characters using letters, numbers, hyphens, or underscores.',
+      });
+      return;
+    }
+    const nextName = String(body.name ?? '').trim().slice(0, 120);
+    if (nextName.length < 2) {
+      res.status(400).json({ error: 'Volunteer name must be at least 2 characters.' });
+      return;
+    }
+    const nextBranchBatch = String(body.branchBatch ?? '').trim().slice(0, 120) || 'GEC Godda';
+
+    let touched = 0;
+    const nowIso = new Date().toISOString();
+    coordinatorHoursStore.entries = coordinatorHoursStore.entries.map((entry) => {
+      if (normalizeVolunteerIdInput(entry.volunteerId) !== targetVid) {
+        return entry;
+      }
+      touched += 1;
+      return {
+        ...entry,
+        volunteerId: nextVid,
+        name: nextName,
+        branchBatch: nextBranchBatch,
+        updatedAt: nowIso,
+      };
+    });
+
+    if (touched === 0) {
+      res.status(404).json({ error: 'Volunteer ID not found in coordinator ledger.' });
+      return;
+    }
+
+    coordinatorHoursStore.updatedAt = nowIso;
+    await persistCoordinatorHours();
+
+    res.json({
+      updatedEntriesCount: touched,
+      entries: coordinatorHoursStore.entries,
+      volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
+      updatedAt: nowIso,
+    });
+  });
+
+  app.delete('/api/coordinator/hours/volunteer/:volunteerId', async (req, res) => {
+    if (!requireCoordinatorAuth(req, res)) return;
+    const targetVid = normalizeVolunteerIdInput(req.params.volunteerId || '');
+    if (!targetVid || !isValidVolunteerLookupId(targetVid)) {
+      res.status(400).json({ error: 'Invalid Volunteer ID.' });
+      return;
+    }
+
+    const beforeLen = coordinatorHoursStore.entries.length;
+    coordinatorHoursStore.entries = coordinatorHoursStore.entries.filter(
+      (e) => normalizeVolunteerIdInput(e.volunteerId) !== targetVid
+    );
+    if (coordinatorHoursStore.entries.length === beforeLen) {
+      res.status(404).json({ error: 'Volunteer ID not found.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    coordinatorHoursStore.updatedAt = nowIso;
+    await persistCoordinatorHours();
+
+    res.json({
+      deletedVolunteerId: targetVid,
+      entries: coordinatorHoursStore.entries,
+      volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
+      updatedAt: nowIso,
+    });
+  });
+
+  // Public single-ID My Hours lookup (returns aggregated non-PII ledger for an exact Volunteer_ID)
+  app.get('/api/public-hours/:volunteerId', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const clientIp = resolveClientIp(req);
+    const rateDecision = limiter.checkAndRecord(`public_hours:${clientIp}`, 60, 5 * 60 * 1000);
+    if (!rateDecision.allowed) {
+      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+      res.status(429).json({
+        error: `Too many lookup requests. Please wait ${rateDecision.retryAfterSeconds} seconds.`,
+      });
+      return;
+    }
+
+    const normalizedId = normalizeVolunteerIdInput(req.params.volunteerId || '');
+    if (!normalizedId || !isValidVolunteerLookupId(normalizedId)) {
+      res.status(400).json({ error: 'Invalid NSS Volunteer ID format.' });
+      return;
+    }
+
+    const ledger = buildCoordinatorPublicLedger(normalizedId, coordinatorHoursStore.entries);
+    if (!ledger) {
+      res.status(404).json({ found: false });
+      return;
+    }
+
+    res.json({ found: true, ledger });
   });
 
   // Return JSON 404 for unknown /api routes rather than falling through to SPA HTML

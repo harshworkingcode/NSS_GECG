@@ -65,6 +65,7 @@ const AchievementsPage = lazy(() =>
   import('./pages/AchievementsPage').then((m) => ({ default: m.AchievementsPage }))
 );
 const NoticesPage = lazy(() => import('./pages/NoticesPage').then((m) => ({ default: m.NoticesPage })));
+const UpdatesPage = lazy(() => import('./pages/UpdatesPage').then((m) => ({ default: m.UpdatesPage })));
 const BloodDonationPage = lazy(() =>
   import('./pages/BloodDonationPage').then((m) => ({ default: m.BloodDonationPage }))
 );
@@ -81,6 +82,9 @@ const PrivacyPolicyPage = lazy(() =>
 const TermsPage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.TermsPage })));
 const AdminDashboardPage = lazy(() =>
   import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const AdminCoordinatorPage = lazy(() =>
+  import('./pages/AdminCoordinatorPage').then((m) => ({ default: m.AdminCoordinatorPage }))
 );
 const AdminLoginPage = lazy(() =>
   import('./pages/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
@@ -197,6 +201,7 @@ export default function App() {
                       objectives={objectivesDoc.items}
                       collaborators={collaboratorsDoc.items}
                       professorMessages={professorMessagesDoc.items}
+                      statistics={statistics}
                     />
                   }
                 />
@@ -220,6 +225,7 @@ export default function App() {
                 <Route path="/gallery" element={<GalleryPage />} />
                 <Route path="/achievements" element={<AchievementsPage />} />
                 <Route path="/notices" element={<NoticesPage />} />
+                <Route path="/updates" element={<UpdatesPage />} />
                 <Route path="/my-hours" element={<MyHoursPage settings={settings} />} />
                 <Route path="/certificate-verify" element={<CertificateVerifyPage />} />
                 <Route path="/blood-donation" element={<BloodDonationPage />} />
@@ -244,7 +250,7 @@ export default function App() {
                     />
                   }
                 />
-                <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
+                <Route path="/admin" element={<AdminCoordinatorPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>

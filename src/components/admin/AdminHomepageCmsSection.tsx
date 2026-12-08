@@ -7,9 +7,11 @@ import type {
   NssObjectiveItem,
   ObjectiveIconKey,
   ProfessorMessageItem,
+  VoiceContributorType,
 } from '../../types/nss';
 import { isSafeUrl } from '../../utils/validation';
 import { reorderListItem } from '../../utils/homepage';
+import { AdminImageField } from './AdminImageField';
 
 interface AdminHomepageCmsSectionProps {
   heroSlides: HeroSlideItem[];
@@ -31,6 +33,13 @@ const OBJECTIVE_ICONS: ObjectiveIconKey[] = [
   'outreach',
 ];
 
+const CONTRIBUTOR_TYPES: { value: VoiceContributorType; label: string }[] = [
+  { value: 'Faculty', label: 'Faculty Member' },
+  { value: 'Programme Officer', label: 'NSS Programme Officer' },
+  { value: 'Volunteer', label: 'NSS Volunteer / Alumni' },
+  { value: 'Office Bearer', label: 'NSS Office Bearer' },
+];
+
 export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = ({
   heroSlides,
   objectives,
@@ -43,7 +52,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
   const [slides, setSlides] = useState<HeroSlideItem[]>(heroSlides);
   const [objList, setObjList] = useState<NssObjectiveItem[]>(objectives);
   const [collabList, setCollabList] = useState<CollaboratorItem[]>(collaborators);
-  const [profList, setProfList] = useState<ProfessorMessageItem[]>(professorMessages);
+  const [voiceList, setVoiceList] = useState<ProfessorMessageItem[]>(professorMessages);
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
   const [newSlide, setNewSlide] = useState({
@@ -59,6 +68,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
     titleHi: '',
     description: '',
     descriptionHi: '',
+    imageUrl: '',
   });
 
   const [newCollab, setNewCollab] = useState({
@@ -66,17 +76,21 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
     nameHi: '',
     logoUrl: '',
     websiteUrl: '',
+    description: '',
+    descriptionHi: '',
   });
 
-  const [newProf, setNewProf] = useState({
+  const [newVoice, setNewVoice] = useState({
     fullName: '',
     designation: '',
     designationHi: '',
+    contributorType: 'Faculty' as VoiceContributorType,
     department: '',
     departmentHi: '',
     photoUrl: '',
     quote: '',
     quoteHi: '',
+    consentApproved: false,
   });
 
   const saveSlides = async (nextSlides: HeroSlideItem[]) => {
@@ -99,6 +113,12 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
   };
 
   const saveObjectives = async (nextList: NssObjectiveItem[]) => {
+    for (const o of nextList) {
+      if (o.imageUrl && !isSafeUrl(o.imageUrl)) {
+        onFeedback('Custom objective illustration URL must use http(s) or a valid local path.', true);
+        return;
+      }
+    }
     setSavingKey('objectives');
     try {
       await saveSiteContentDoc('objectives', { items: nextList }, updatedByUid);
@@ -130,10 +150,17 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
     }
   };
 
-  const saveProfessors = async (nextList: ProfessorMessageItem[]) => {
-    for (const p of nextList) {
-      if (!isSafeUrl(p.photoUrl)) {
-        onFeedback('Professor photo URL must use http(s) or a valid local path.', true);
+  const saveVoices = async (nextList: ProfessorMessageItem[]) => {
+    for (const v of nextList) {
+      if (!isSafeUrl(v.photoUrl)) {
+        onFeedback('Voice portrait URL must use http(s) or a valid local path.', true);
+        return;
+      }
+      if (v.published && v.consentApproved === false) {
+        onFeedback(
+          `Consent confirmation is required before publishing "${v.fullName}".`,
+          true
+        );
         return;
       }
     }
@@ -141,9 +168,9 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
     try {
       await saveSiteContentDoc('professorMessages', { items: nextList }, updatedByUid);
       await onRefreshSiteContent();
-      onFeedback("Professors' messages saved.");
+      onFeedback('Voices of NSS GEC Godda saved.');
     } catch (err) {
-      onFeedback(err instanceof Error ? err.message : 'Unable to save faculty messages.', true);
+      onFeedback(err instanceof Error ? err.message : 'Unable to save voices.', true);
     } finally {
       setSavingKey(null);
     }
@@ -159,7 +186,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
               Homepage Hero Image Slider (Clean Photos Only)
             </h3>
             <p className="text-xs text-[#6B7280] mt-0.5">
-              Upload additional authentic campus buildings or NSS group photographs. Alt text is used strictly for screen readers; no text is overlaid on hero photos.
+              Upload or link authentic campus buildings and NSS group photographs. Alt text is used strictly for accessibility; no text is overlaid on hero photos.
             </p>
           </div>
           <button
@@ -193,16 +220,18 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
                 )}
               </div>
               <div className="md:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="text"
+                <AdminImageField
                   value={slide.imageUrl}
-                  onChange={(e) =>
+                  onChange={(url) =>
                     setSlides((prev) =>
-                      prev.map((s) => (s.id === slide.id ? { ...s, imageUrl: e.target.value } : s))
+                      prev.map((s) => (s.id === slide.id ? { ...s, imageUrl: url } : s))
                     )
                   }
+                  section="branding"
                   placeholder="Image URL"
-                  className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-md bg-white sm:col-span-2"
+                  compact
+                  onFeedback={onFeedback}
+                  className="sm:col-span-2"
                 />
                 <input
                   type="text"
@@ -277,12 +306,14 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
         </div>
 
         <div className="pt-3 border-t border-slate-200 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-          <input
-            type="text"
+          <AdminImageField
             value={newSlide.imageUrl}
-            onChange={(e) => setNewSlide({ ...newSlide, imageUrl: e.target.value })}
-            placeholder="New Campus Image URL (https://... or /assets/...)"
-            className="md:col-span-5 px-3 py-2 text-xs border border-slate-300 rounded-md"
+            onChange={(url) => setNewSlide({ ...newSlide, imageUrl: url })}
+            section="branding"
+            placeholder="New Campus Image URL or Upload"
+            compact
+            onFeedback={onFeedback}
+            className="md:col-span-5"
           />
           <input
             type="text"
@@ -305,7 +336,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
             type="button"
             onClick={() => {
               if (!newSlide.imageUrl.trim() || !isSafeUrl(newSlide.imageUrl)) {
-                onFeedback('Enter a valid image URL before adding a slide.', true);
+                onFeedback('Enter or upload a valid image URL before adding a slide.', true);
                 return;
               }
               setSlides((prev) => [
@@ -334,10 +365,10 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-heading text-base font-semibold text-[#14213D]">
-              Our Objectives Section (Bilingual)
+              Our Objectives Section (Bilingual & Illustrations)
             </h3>
             <p className="text-xs text-[#6B7280]">
-              Displayed immediately below the Homepage Hero Slider.
+              Leave Illustration URL blank to use the built-in editorial vector illustration for each NSS objective.
             </p>
           </div>
           <button
@@ -442,6 +473,19 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
                   placeholder="Description (Hindi)"
                   className="px-2.5 py-1.5 text-xs border border-slate-300 rounded bg-white"
                 />
+                <AdminImageField
+                  value={obj.imageUrl || ''}
+                  onChange={(url) =>
+                    setObjList((prev) =>
+                      prev.map((o) => (o.id === obj.id ? { ...o, imageUrl: url } : o))
+                    )
+                  }
+                  section="branding"
+                  placeholder="Optional Custom Illustration URL"
+                  compact
+                  onFeedback={onFeedback}
+                  className="md:col-span-2"
+                />
               </div>
             </div>
           ))}
@@ -493,10 +537,18 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
                     titleHi: newObjective.titleHi.trim() || newObjective.title.trim(),
                     description: newObjective.description.trim(),
                     descriptionHi: newObjective.descriptionHi.trim() || newObjective.description.trim(),
+                    imageUrl: newObjective.imageUrl.trim(),
                     displayOrder: prev.length + 1,
                   },
                 ]);
-                setNewObjective({ icon: 'community', title: '', titleHi: '', description: '', descriptionHi: '' });
+                setNewObjective({
+                  icon: 'community',
+                  title: '',
+                  titleHi: '',
+                  description: '',
+                  descriptionHi: '',
+                  imageUrl: '',
+                });
               }}
               className="inline-flex items-center gap-1 px-3 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md"
             >
@@ -514,7 +566,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
               Our Collaborators (Verified Partners Only)
             </h3>
             <p className="text-xs text-[#6B7280]">
-              Add verified collaborating institutions, blood banks, or civic partners. Unconfigured entries remain empty on the homepage.
+              Add verified collaborating institutions, blood banks, or civic partners. Rendered on a clean white homepage band preserving logo aspect ratio.
             </p>
           </div>
           <button
@@ -531,9 +583,13 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
         {collabList.length > 0 && (
           <div className="space-y-2">
             {collabList.map((c, idx) => (
-              <div key={c.id} className="border border-slate-200 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 bg-[#F3F5F7]/40">
-                <div className="min-w-0">
+              <div
+                key={c.id}
+                className="border border-slate-200 rounded-lg p-3 flex flex-wrap items-center justify-between gap-3 bg-[#F3F5F7]/40"
+              >
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-[#14213D]">{c.name}</p>
+                  {c.description && <p className="text-xs text-[#4B5563] mt-0.5">{c.description}</p>}
                   <p className="text-xs text-[#6B7280] truncate">{c.logoUrl}</p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -578,7 +634,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-200">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
           <input
             type="text"
             value={newCollab.name}
@@ -586,12 +642,13 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
             placeholder="Partner Name *"
             className="px-3 py-2 text-xs border border-slate-300 rounded-md"
           />
-          <input
-            type="text"
+          <AdminImageField
             value={newCollab.logoUrl}
-            onChange={(e) => setNewCollab({ ...newCollab, logoUrl: e.target.value })}
-            placeholder="Logo Image URL *"
-            className="px-3 py-2 text-xs border border-slate-300 rounded-md"
+            onChange={(url) => setNewCollab({ ...newCollab, logoUrl: url })}
+            section="branding"
+            placeholder="Logo Image URL or Upload *"
+            compact
+            onFeedback={onFeedback}
           />
           <input
             type="text"
@@ -600,74 +657,115 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
             placeholder="Website URL (Optional)"
             className="px-3 py-2 text-xs border border-slate-300 rounded-md"
           />
-          <button
-            type="button"
-            onClick={() => {
-              if (!newCollab.name.trim() || !newCollab.logoUrl.trim() || !isSafeUrl(newCollab.logoUrl)) {
-                onFeedback('Partner name and valid logo URL are required.', true);
-                return;
-              }
-              setCollabList((prev) => [
-                ...prev,
-                {
-                  id: `collab_${Date.now()}`,
-                  name: newCollab.name.trim(),
-                  nameHi: newCollab.nameHi.trim(),
-                  logoUrl: newCollab.logoUrl.trim(),
-                  websiteUrl: newCollab.websiteUrl.trim(),
-                  displayOrder: prev.length + 1,
-                  active: true,
-                },
-              ]);
-              setNewCollab({ name: '', nameHi: '', logoUrl: '', websiteUrl: '' });
-            }}
-            className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add Collaborator
-          </button>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={newCollab.description}
+              onChange={(e) => setNewCollab({ ...newCollab, description: e.target.value })}
+              placeholder="Short Collaboration Note (Optional)"
+              className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-md"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (!newCollab.name.trim() || !newCollab.logoUrl.trim() || !isSafeUrl(newCollab.logoUrl)) {
+                  onFeedback('Partner name and valid logo URL are required.', true);
+                  return;
+                }
+                setCollabList((prev) => [
+                  ...prev,
+                  {
+                    id: `collab_${Date.now()}`,
+                    name: newCollab.name.trim(),
+                    nameHi: newCollab.nameHi.trim(),
+                    logoUrl: newCollab.logoUrl.trim(),
+                    websiteUrl: newCollab.websiteUrl.trim(),
+                    description: newCollab.description.trim(),
+                    descriptionHi: newCollab.descriptionHi.trim(),
+                    displayOrder: prev.length + 1,
+                    active: true,
+                  },
+                ]);
+                setNewCollab({
+                  name: '',
+                  nameHi: '',
+                  logoUrl: '',
+                  websiteUrl: '',
+                  description: '',
+                  descriptionHi: '',
+                });
+              }}
+              className="inline-flex items-center justify-center gap-1 px-3 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* 4. PROFESSORS' THOUGHTS / FACULTY MESSAGES MANAGER */}
+      {/* 4. VOICES OF NSS GEC GODDA CAROUSEL MANAGER (CONSENT REQUIRED) */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-heading text-base font-semibold text-[#14213D]">
-              Professors' Thoughts & Faculty Messages Slider
+              Voices of NSS GEC Godda Carousel (Consent Required)
             </h3>
             <p className="text-xs text-[#6B7280]">
-              Displayed immediately above the footer. Add verified faculty quotes with photograph, full name, designation, and department.
+              Displayed immediately after Our Collaborators. Only entries with both Published and Consent Confirmed enabled are shown publicly.
             </p>
           </div>
           <button
             type="button"
             disabled={savingKey === 'professorMessages'}
-            onClick={() => void saveProfessors(profList)}
+            onClick={() => void saveVoices(voiceList)}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#D71920] text-white text-xs font-semibold rounded-md hover:bg-[#B51218] disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>{savingKey === 'professorMessages' ? 'Saving...' : 'Save Faculty Messages'}</span>
+            <span>{savingKey === 'professorMessages' ? 'Saving...' : 'Save Voices'}</span>
           </button>
         </div>
 
-        {profList.length > 0 && (
+        {voiceList.length > 0 && (
           <div className="space-y-3">
-            {profList.map((p, idx) => (
-              <div key={p.id} className="border border-slate-200 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F3F5F7]/40">
-                <div>
+            {voiceList.map((p, idx) => (
+              <div
+                key={p.id}
+                className="border border-slate-200 rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F3F5F7]/40"
+              >
+                <div className="min-w-0">
                   <p className="font-semibold text-sm text-[#14213D]">
-                    {p.fullName} — <span className="text-xs text-[#D71920]">{p.designation}</span>
+                    {p.fullName} —{' '}
+                    <span className="text-xs text-[#D71920]">
+                      {p.designation}
+                      {p.contributorType ? ` (${p.contributorType})` : ''}
+                    </span>
                   </p>
-                  <p className="text-xs text-[#6B7280]">{p.department}</p>
+                  {p.department && <p className="text-xs text-[#6B7280]">{p.department}</p>}
                   <p className="text-xs text-[#252525] italic mt-1 line-clamp-2">“{p.quote}”</p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <label className="text-xs inline-flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={p.consentApproved === true}
+                      onChange={(e) =>
+                        setVoiceList((prev) =>
+                          prev.map((item) =>
+                            item.id === p.id
+                              ? { ...item, consentApproved: e.target.checked }
+                              : item
+                          )
+                        )
+                      }
+                    />
+                    Consent Confirmed
+                  </label>
                   <label className="text-xs inline-flex items-center gap-1">
                     <input
                       type="checkbox"
                       checked={p.published}
                       onChange={(e) =>
-                        setProfList((prev) =>
+                        setVoiceList((prev) =>
                           prev.map((item) => (item.id === p.id ? { ...item, published: e.target.checked } : item))
                         )
                       }
@@ -676,7 +774,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
                   </label>
                   <button
                     type="button"
-                    onClick={() => setProfList((prev) => reorderListItem(prev, idx, 'up'))}
+                    onClick={() => setVoiceList((prev) => reorderListItem(prev, idx, 'up'))}
                     disabled={idx === 0}
                     className="p-1 border border-slate-200 rounded bg-white disabled:opacity-35"
                   >
@@ -684,15 +782,15 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
                   </button>
                   <button
                     type="button"
-                    onClick={() => setProfList((prev) => reorderListItem(prev, idx, 'down'))}
-                    disabled={idx === profList.length - 1}
+                    onClick={() => setVoiceList((prev) => reorderListItem(prev, idx, 'down'))}
+                    disabled={idx === voiceList.length - 1}
                     className="p-1 border border-slate-200 rounded bg-white disabled:opacity-35"
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => setProfList((prev) => prev.filter((item) => item.id !== p.id))}
+                    onClick={() => setVoiceList((prev) => prev.filter((item) => item.id !== p.id))}
                     className="p-1 text-[#D71920]"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -706,88 +804,117 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
           <input
             type="text"
-            value={newProf.fullName}
-            onChange={(e) => setNewProf({ ...newProf, fullName: e.target.value })}
-            placeholder="Professor Full Name *"
+            value={newVoice.fullName}
+            onChange={(e) => setNewVoice({ ...newVoice, fullName: e.target.value })}
+            placeholder="Full Name *"
+            className="px-3 py-2 text-xs border border-slate-300 rounded-md"
+          />
+          <select
+            value={newVoice.contributorType}
+            onChange={(e) =>
+              setNewVoice({ ...newVoice, contributorType: e.target.value as VoiceContributorType })
+            }
+            className="px-3 py-2 text-xs border border-slate-300 rounded-md bg-white"
+          >
+            {CONTRIBUTOR_TYPES.map((ct) => (
+              <option key={ct.value} value={ct.value}>{ct.label}</option>
+            ))}
+          </select>
+          <input
+            type="text"
+            value={newVoice.designation}
+            onChange={(e) => setNewVoice({ ...newVoice, designation: e.target.value })}
+            placeholder="Verified Designation (EN) *"
             className="px-3 py-2 text-xs border border-slate-300 rounded-md"
           />
           <input
             type="text"
-            value={newProf.designation}
-            onChange={(e) => setNewProf({ ...newProf, designation: e.target.value })}
-            placeholder="Official Designation (EN) *"
+            value={newVoice.department}
+            onChange={(e) => setNewVoice({ ...newVoice, department: e.target.value })}
+            placeholder="Department / Batch (Optional)"
             className="px-3 py-2 text-xs border border-slate-300 rounded-md"
           />
-          <input
-            type="text"
-            value={newProf.department}
-            onChange={(e) => setNewProf({ ...newProf, department: e.target.value })}
-            placeholder="Department (EN)"
-            className="px-3 py-2 text-xs border border-slate-300 rounded-md"
+          <AdminImageField
+            value={newVoice.photoUrl}
+            onChange={(url) => setNewVoice({ ...newVoice, photoUrl: url })}
+            section="team"
+            placeholder="Portrait Photo URL or Upload (Optional)"
+            compact
+            onFeedback={onFeedback}
+            className="md:col-span-2"
           />
-          <input
-            type="text"
-            value={newProf.photoUrl}
-            onChange={(e) => setNewProf({ ...newProf, photoUrl: e.target.value })}
-            placeholder="Portrait Photo URL"
+          <textarea
+            rows={2}
+            value={newVoice.quote}
+            onChange={(e) => setNewVoice({ ...newVoice, quote: e.target.value })}
+            placeholder="Reflection / Quote (English) *"
             className="px-3 py-2 text-xs border border-slate-300 rounded-md"
           />
           <textarea
             rows={2}
-            value={newProf.quote}
-            onChange={(e) => setNewProf({ ...newProf, quote: e.target.value })}
-            placeholder="Faculty Message / Quote (English) *"
+            value={newVoice.quoteHi}
+            onChange={(e) => setNewVoice({ ...newVoice, quoteHi: e.target.value })}
+            placeholder="Reflection / Quote (Hindi - Optional)"
             className="px-3 py-2 text-xs border border-slate-300 rounded-md"
           />
-          <textarea
-            rows={2}
-            value={newProf.quoteHi}
-            onChange={(e) => setNewProf({ ...newProf, quoteHi: e.target.value })}
-            placeholder="Faculty Message / Quote (Hindi - Optional)"
-            className="px-3 py-2 text-xs border border-slate-300 rounded-md"
-          />
-          <div className="md:col-span-2 flex justify-end">
+          <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#14213D] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newVoice.consentApproved}
+                onChange={(e) => setNewVoice({ ...newVoice, consentApproved: e.target.checked })}
+              />
+              <span>I confirm explicit contributor consent for public display *</span>
+            </label>
             <button
               type="button"
               onClick={() => {
-                if (!newProf.fullName.trim() || !newProf.designation.trim() || !newProf.quote.trim()) {
+                if (!newVoice.fullName.trim() || !newVoice.designation.trim() || !newVoice.quote.trim()) {
                   onFeedback('Full name, designation, and message quote are required.', true);
                   return;
                 }
-                if (!isSafeUrl(newProf.photoUrl)) {
+                if (!newVoice.consentApproved) {
+                  onFeedback('Please confirm contributor consent before adding a voice.', true);
+                  return;
+                }
+                if (!isSafeUrl(newVoice.photoUrl)) {
                   onFeedback('Invalid portrait URL.', true);
                   return;
                 }
-                setProfList((prev) => [
+                setVoiceList((prev) => [
                   ...prev,
                   {
-                    id: `prof_${Date.now()}`,
-                    fullName: newProf.fullName.trim(),
-                    designation: newProf.designation.trim(),
-                    designationHi: newProf.designationHi.trim(),
-                    department: newProf.department.trim(),
-                    departmentHi: newProf.departmentHi.trim(),
-                    photoUrl: newProf.photoUrl.trim(),
-                    quote: newProf.quote.trim(),
-                    quoteHi: newProf.quoteHi.trim(),
+                    id: `voice_${Date.now()}`,
+                    fullName: newVoice.fullName.trim(),
+                    designation: newVoice.designation.trim(),
+                    designationHi: newVoice.designationHi.trim(),
+                    contributorType: newVoice.contributorType,
+                    department: newVoice.department.trim(),
+                    departmentHi: newVoice.departmentHi.trim(),
+                    photoUrl: newVoice.photoUrl.trim(),
+                    quote: newVoice.quote.trim(),
+                    quoteHi: newVoice.quoteHi.trim(),
+                    consentApproved: true,
                     displayOrder: prev.length + 1,
                     published: true,
                   },
                 ]);
-                setNewProf({
+                setNewVoice({
                   fullName: '',
                   designation: '',
                   designationHi: '',
+                  contributorType: 'Faculty',
                   department: '',
                   departmentHi: '',
                   photoUrl: '',
                   quote: '',
                   quoteHi: '',
+                  consentApproved: false,
                 });
               }}
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md"
             >
-              <Plus className="w-3.5 h-3.5" /> Add Faculty Message
+              <Plus className="w-3.5 h-3.5" /> Add Voice
             </button>
           </div>
         </div>

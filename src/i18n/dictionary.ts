@@ -25,6 +25,7 @@ export interface TranslationDictionary {
     bloodDonation: string;
     resources: string;
     notices: string;
+    latestUpdates: string;
     blog: string;
     faqs: string;
     merchandise: string;
@@ -64,65 +65,89 @@ export interface TranslationDictionary {
     awaitingDataNote: string;
   };
   home: {
-    heroAdminAlt: string;
-    heroPrevSlide: string;
-    heroNextSlide: string;
-    heroSlideLabel: string;
-    objectivesKicker: string;
-    objectivesHeading: string;
-    objectivesSubheading: string;
-    latestEventsHeading: string;
-    seeAllEvents: string;
-    recentActivitiesHeading: string;
-    seeAllActivities: string;
-    viewActivity: string;
-    collaboratorsKicker: string;
-    collaboratorsHeading: string;
-    collaboratorsSubheading: string;
-    collaboratorsEmptyNote: string;
-    blogPreviewHeading: string;
-    blogPreviewSubheading: string;
-    professorsKicker: string;
-    professorsHeading: string;
-    professorsSubheading: string;
-    professorsEditableTitle: string;
-    professorsEditableBody: string;
-    professorsEditableRole: string;
-    profPrevSlide: string;
-    profNextSlide: string;
-    introKicker: string;
-    introHeading: string;
-    introBody: string;
-    learnMoreNss: string;
-    missionKicker: string;
-    missionHeadline: string;
-    missionSubheadline: string;
-    featuredActivities: string;
-    viewAllActivities: string;
-    upcomingEvents: string;
-    viewAllEvents: string;
-    blogHeading: string;
-    viewAllBlog: string;
-    noBlogYet: string;
-    impactStoriesHeading: string;
-    storePreviewHeading: string;
-    viewStore: string;
-    noStoreYet: string;
-    featuredGallery: string;
-    viewGallery: string;
-    latestNotices: string;
-    viewAllNotices: string;
-    achievementsHeading: string;
-    viewAllAchievements: string;
-    ctaHeadline: string;
-    ctaBody: string;
-    ctaButton: string;
-    noActivitiesYet: string;
-    noEventsYet: string;
-    noNoticesYet: string;
-    noGalleryYet: string;
-    noAchievementsYet: string;
-  };
+      heroAdminAlt: string;
+      heroPrevSlide: string;
+      heroNextSlide: string;
+      heroSlideLabel: string;
+      latestUpdatesKicker: string;
+      latestUpdatesHeading: string;
+      latestUpdatesSubheading: string;
+      viewAllUpdates: string;
+      announcementsGroup: string;
+      upcomingEventsGroup: string;
+      allUpdatesTab: string;
+      noAnnouncementsYet: string;
+      noUpcomingUpdatesYet: string;
+      pinnedNoticeLabel: string;
+      objectivesKicker: string;
+      objectivesHeading: string;
+      objectivesSubheading: string;
+      latestEventsHeading: string;
+      seeAllEvents: string;
+      eventDetailsCta: string;
+      recentActivitiesHeading: string;
+      seeAllActivities: string;
+      viewActivity: string;
+      collaboratorsKicker: string;
+      collaboratorsHeading: string;
+      collaboratorsSubheading: string;
+      collaboratorsEmptyNote: string;
+      blogPreviewHeading: string;
+      blogPreviewSubheading: string;
+      voicesKicker: string;
+      voicesHeading: string;
+      voicesSubheading: string;
+      voicesEmptyNote: string;
+      voicePrevSlide: string;
+      voiceNextSlide: string;
+      impactKicker: string;
+      impactHeading: string;
+      impactSubheading: string;
+      impactVolunteers: string;
+      impactActivities: string;
+      impactVerifiedHours: string;
+      impactVisitors: string;
+      professorsKicker: string;
+      professorsHeading: string;
+      professorsSubheading: string;
+      professorsEditableTitle: string;
+      professorsEditableBody: string;
+      professorsEditableRole: string;
+      profPrevSlide: string;
+      profNextSlide: string;
+      introKicker: string;
+      introHeading: string;
+      introBody: string;
+      learnMoreNss: string;
+      missionKicker: string;
+      missionHeadline: string;
+      missionSubheadline: string;
+      featuredActivities: string;
+      viewAllActivities: string;
+      upcomingEvents: string;
+      viewAllEvents: string;
+      blogHeading: string;
+      viewAllBlog: string;
+      noBlogYet: string;
+      impactStoriesHeading: string;
+      storePreviewHeading: string;
+      viewStore: string;
+      noStoreYet: string;
+      featuredGallery: string;
+      viewGallery: string;
+      latestNotices: string;
+      viewAllNotices: string;
+      achievementsHeading: string;
+      viewAllAchievements: string;
+      ctaHeadline: string;
+      ctaBody: string;
+      ctaButton: string;
+      noActivitiesYet: string;
+      noEventsYet: string;
+      noNoticesYet: string;
+      noGalleryYet: string;
+      noAchievementsYet: string;
+    };
   aboutNss: {
     pageTitle: string;
     pageSubtitle: string;
@@ -219,6 +244,14 @@ export interface TranslationDictionary {
     pinnedLabel: string;
     downloadPdf: string;
     emptyState: string;
+  };
+  updates: {
+    pageTitle: string;
+    pageSubtitle: string;
+    searchPlaceholder: string;
+    emptyState: string;
+    openLink: string;
+    includeExpiredLabel: string;
   };
   myHours: {
     pageTitle: string;
@@ -495,6 +528,7 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       bloodDonation: 'Blood Donation',
       resources: 'Resources',
       notices: 'Notices',
+      latestUpdates: 'Latest Updates',
       blog: 'Blog & Stories',
       faqs: 'FAQs',
       merchandise: 'Merchandise',
@@ -539,15 +573,27 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       heroPrevSlide: 'Previous campus slide',
       heroNextSlide: 'Next campus slide',
       heroSlideLabel: 'Campus highlights gallery',
+      latestUpdatesKicker: 'Institutional Bulletins',
+      latestUpdatesHeading: 'Latest Updates',
+      latestUpdatesSubheading:
+        'Official unit announcements, notices, and scheduled campus & community programmes.',
+      viewAllUpdates: 'View All Updates',
+      announcementsGroup: 'Announcements',
+      upcomingEventsGroup: 'Upcoming Events',
+      allUpdatesTab: 'All Updates',
+      noAnnouncementsYet: 'No active unit announcements at this time.',
+      noUpcomingUpdatesYet: 'No upcoming events scheduled in updates right now.',
+      pinnedNoticeLabel: 'Pinned',
       objectivesKicker: 'National Service Scheme · Purpose',
       objectivesHeading: 'Our Objectives',
       objectivesSubheading:
         'Core principles guiding engineering youth at Government Engineering College Godda toward civic duty and community development.',
-      latestEventsHeading: 'Latest Events',
-      seeAllEvents: 'See All Events',
+      latestEventsHeading: 'Our Latest Events',
+      seeAllEvents: 'View All Events',
+      eventDetailsCta: 'View Details',
       recentActivitiesHeading: 'Recent Activities',
-      seeAllActivities: 'See All Activities',
-      viewActivity: 'View Activity',
+      seeAllActivities: 'View All Activities',
+      viewActivity: 'View Details',
       collaboratorsKicker: 'Verified Partnerships',
       collaboratorsHeading: 'Our Collaborators',
       collaboratorsSubheading:
@@ -557,6 +603,22 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       blogPreviewHeading: 'Blog & Stories',
       blogPreviewSubheading:
         'Field reflections, outreach stories, and youth perspectives from NSS GEC Godda.',
+      voicesKicker: 'Reflections & Leadership',
+      voicesHeading: 'Voices of NSS GEC Godda',
+      voicesSubheading:
+        'Verified reflections from Government Engineering College Godda leadership, Programme Officers, volunteers, and collaborators.',
+      voicesEmptyNote:
+        'Verified and consented voices from GEC Godda faculty, officers, and volunteers will appear here once approved in the Admin CMS.',
+      voicePrevSlide: 'Previous voice',
+      voiceNextSlide: 'Next voice',
+      impactKicker: 'Verified Unit Footprint',
+      impactHeading: 'Our Impact at a Glance',
+      impactSubheading:
+        'Database-verified participation totals, approved community service hours, and live website visits.',
+      impactVolunteers: 'Registered Volunteers',
+      impactActivities: 'Activities Completed',
+      impactVerifiedHours: 'Total Verified Service Hours',
+      impactVisitors: 'Website Visitors',
       professorsKicker: 'Faculty & Institutional Guidance',
       professorsHeading: "Professors' Thoughts & Faculty Messages",
       professorsSubheading:
@@ -729,6 +791,14 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       pinnedLabel: 'Pinned',
       downloadPdf: 'Download Attachment',
       emptyState: 'No published notices match your search.',
+    },
+    updates: {
+      pageTitle: 'Latest Updates Archive',
+      pageSubtitle: 'Browse verified announcements and upcoming events from NSS GEC Godda.',
+      searchPlaceholder: 'Search updates by title, summary, or venue...',
+      emptyState: 'No published updates match your active filter.',
+      openLink: 'Open Notice / Reference',
+      includeExpiredLabel: 'Show expired archive items',
     },
     myHours: {
       pageTitle: 'NSS Service Hours',
@@ -1014,6 +1084,7 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       bloodDonation: 'रक्तदान',
       resources: 'संसाधन',
       notices: 'सूचना पट्ट',
+      latestUpdates: 'नवीनतम अपडेट',
       blog: 'ब्लॉग एवं लेख',
       faqs: 'सामान्य प्रश्न',
       merchandise: 'मर्चेंडाइज',
@@ -1058,15 +1129,27 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       heroPrevSlide: 'पिछली तस्वीर',
       heroNextSlide: 'अगली तस्वीर',
       heroSlideLabel: 'परिसर मुख्य झलकियाँ',
+      latestUpdatesKicker: 'संस्थागत सूचना बुलेटिन',
+      latestUpdatesHeading: 'नवीनतम अपडेट',
+      latestUpdatesSubheading:
+        'आधिकारिक इकाई घोषणाएँ, सूचनाएँ और आगामी कार्यक्रम विवरण।',
+      viewAllUpdates: 'सभी अपडेट देखें',
+      announcementsGroup: 'घोषणाएँ',
+      upcomingEventsGroup: 'आगामी कार्यक्रम',
+      allUpdatesTab: 'सभी अपडेट',
+      noAnnouncementsYet: 'वर्तमान में कोई सक्रिय घोषणा उपलब्ध नहीं है।',
+      noUpcomingUpdatesYet: 'वर्तमान में कोई आगामी कार्यक्रम निर्धारित नहीं है।',
+      pinnedNoticeLabel: 'पिन किया गया',
       objectivesKicker: 'राष्ट्रीय सेवा योजना · उद्देश्य',
       objectivesHeading: 'हमारे उद्देश्य',
       objectivesSubheading:
         'राजकीय अभियंत्रण महाविद्यालय गोड्डा के विद्यार्थियों को नागरिक कर्तव्य और सामुदायिक विकास से जोड़ने वाले प्रमुख लक्ष्य।',
-      latestEventsHeading: 'नवीनतम कार्यक्रम',
+      latestEventsHeading: 'हमारे नवीनतम कार्यक्रम',
       seeAllEvents: 'सभी कार्यक्रम देखें',
+      eventDetailsCta: 'विवरण देखें',
       recentActivitiesHeading: 'हालिया गतिविधियाँ',
       seeAllActivities: 'सभी गतिविधियाँ देखें',
-      viewActivity: 'गतिविधि देखें',
+      viewActivity: 'विवरण देखें',
       collaboratorsKicker: 'सत्यापित सहयोगी',
       collaboratorsHeading: 'हमारे सहयोगी संस्थान',
       collaboratorsSubheading:
@@ -1076,6 +1159,22 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       blogPreviewHeading: 'ब्लॉग एवं सेवा कथाएँ',
       blogPreviewSubheading:
         'एनएसएस जीईसी गोड्डा से स्वयंसेवक अनुभव, सामुदायिक सेवा कथाएँ और विचार लेख।',
+      voicesKicker: 'विचार एवं नेतृत्व',
+      voicesHeading: 'एनएसएस जीईसी गोड्डा की आवाज़ें',
+      voicesSubheading:
+        'राजकीय अभियंत्रण महाविद्यालय गोड्डा के संकाय, कार्यक्रम अधिकारियों, स्वयंसेवकों और सहयोगियों के सत्यापित विचार।',
+      voicesEmptyNote:
+        'प्रशासन द्वारा अनुमोदित एवं सहमति-प्राप्त विचार एडमिन CMS से जोड़े जाने के बाद यहाँ प्रदर्शित होंगे।',
+      voicePrevSlide: 'पिछला विचार',
+      voiceNextSlide: 'अगला विचार',
+      impactKicker: 'सत्यापित इकाई प्रभाव',
+      impactHeading: 'एक नज़र में हमारा प्रभाव',
+      impactSubheading:
+        'डेटाबेस-सत्यापित स्वयंसेवक संख्या, अनुमोदित सेवा घंटे और लाइव वेबसाइट आगंतुक आंकड़े।',
+      impactVolunteers: 'पंजीकृत स्वयंसेवक',
+      impactActivities: 'पूर्ण गतिविधियाँ',
+      impactVerifiedHours: 'कुल सत्यापित सेवा घंटे',
+      impactVisitors: 'वेबसाइट आगंतुक',
       professorsKicker: 'संकाय एवं प्राध्यापक मार्गदर्शन',
       professorsHeading: 'प्राध्यापकों के विचार एवं संदेश',
       professorsSubheading:
@@ -1248,6 +1347,14 @@ export const DICTIONARY: Record<Language, TranslationDictionary> = {
       pinnedLabel: 'महत्वपूर्ण पिन',
       downloadPdf: 'दस्तावेज़ डाउनलोड करें',
       emptyState: 'आपकी खोज के अनुसार कोई सूचना नहीं मिली।',
+    },
+    updates: {
+      pageTitle: 'नवीनतम अपडेट संग्रह',
+      pageSubtitle: 'एनएसएस जीईसी गोड्डा की सत्यापित घोषणाएँ और आगामी कार्यक्रम देखें।',
+      searchPlaceholder: 'शीर्षक, विवरण या स्थान से अपडेट खोजें...',
+      emptyState: 'चयनित फ़िल्टर के अनुसार कोई अपडेट नहीं मिला।',
+      openLink: 'दस्तावेज़ / लिंक खोलें',
+      includeExpiredLabel: 'समाप्त हो चुकी सूचनाएँ भी दिखाएँ',
     },
     myHours: {
       pageTitle: 'एनएसएस सेवा घंटे',

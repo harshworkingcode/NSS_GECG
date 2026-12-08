@@ -1,18 +1,24 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeHomeImpactSummary,
   getActiveOrderedHeroSlides,
   getNextSlideIndex,
   getPrevSlideIndex,
   getVisibleCollaborators,
   getVisibleProfessorMessages,
+  getVisibleVoices,
+  isLatestUpdateActive,
+  partitionLatestUpdates,
   reorderListItem,
   resolveMerchandiseTab,
+  sortLatestUpdates,
   OFFICIAL_GEC_GODDA_ADDRESS,
   OFFICIAL_GEC_GODDA_COORDS,
   resolveOfficialCampusAddress,
   resolveOfficialCampusCoords,
 } from './homepage.ts';
+import type { LatestUpdateItem, ProfessorMessageItem } from '../types/nss.ts';
 
 describe('Homepage slider & CMS helpers', () => {
   it('filters inactive/unsafe hero slides and sorts by displayOrder', () => {
@@ -82,6 +88,180 @@ describe('Homepage slider & CMS helpers', () => {
       },
     ]);
     assert.deepEqual(profs.map((p) => p.id), ['p1']);
+  });
+
+  it('requires both published=true and consentApproved=true in getVisibleVoices', () => {
+    const entries: ProfessorMessageItem[] = [
+      {
+        id: 'v-ok',
+        fullName: 'Asha Kumari',
+        designation: 'Student Volunteer',
+        department: 'EEE',
+        photoUrl: 'https://example.org/asha.jpg',
+        quote: 'NSS shaped my teamwork.',
+        displayOrder: 2,
+        published: true,
+        consentApproved: true,
+      },
+      {
+        id: 'v-noconsent',
+        fullName: 'Ravi Kumar',
+        designation: 'Volunteer',
+        department: 'ME',
+        photoUrl: '',
+        quote: 'Consent not checked.',
+        displayOrder: 1,
+        published: true,
+        consentApproved: false,
+      },
+      {
+        id: 'v-draft',
+        fullName: 'Meera Devi',
+        designation: 'Office Bearer',
+        department: 'Mining',
+        photoUrl: '',
+        quote: 'Still draft.',
+        displayOrder: 1,
+        published: false,
+        consentApproved: true,
+      },
+    ];
+    assert.deepEqual(getVisibleVoices(entries).map((v) => v.id), ['v-ok']);
+  });
+
+  it('filters expired, legacy Recruitment, or unsafe Latest Updates and partitions Announcements vs UpcomingEvent', () => {
+    const sampleUpdates: LatestUpdateItem[] = [
+      {
+        id: 'u1',
+        category: 'Announcement',
+        title: 'Special Camp Circular',
+        summary: 'Orientation at 10 AM.',
+        publishedDate: '2026-10-01',
+        expiryDate: '2026-10-20',
+        priority: 5,
+        pinned: false,
+        publishStatus: 'Published',
+      },
+      {
+        id: 'u2',
+        category: 'Announcement',
+        title: 'Pinned Exam Notice',
+        summary: 'Important briefing.',
+        publishedDate: '2026-09-25',
+        priority: 1,
+        pinned: true,
+        publishStatus: 'Published',
+      },
+      {
+        id: 'u3',
+        category: 'Announcement',
+        title: 'Expired Announcement',
+        summary: 'Past deadline.',
+        publishedDate: '2026-10-02',
+        expiryDate: '2026-10-05',
+        priority: 20,
+        pinned: false,
+        publishStatus: 'Published',
+      },
+      {
+        id: 'u4',
+        category: 'UpcomingEvent',
+        title: 'Blood Donation Drive',
+        summary: 'Campus auditorium.',
+        publishedDate: '2026-10-08',
+        priority: 10,
+        pinned: false,
+        publishStatus: 'Published',
+        actionUrl: '/events',
+      },
+      {
+        id: 'u-bad-url',
+        category: 'Announcement',
+        title: 'Unsafe Link',
+        summary: 'Blocked.',
+        publishedDate: '2026-10-08',
+        priority: 100,
+        pinned: true,
+        publishStatus: 'Published',
+        actionUrl: 'javascript:alert(1)',
+      },
+      {
+        id: 'u-legacy-recruitment',
+        category: 'Recruitment' as LatestUpdateItem['category'],
+        title: 'Legacy Recruitment Notice',
+        summary: 'Should stay hidden.',
+        publishedDate: '2026-10-08',
+        priority: 100,
+        pinned: true,
+        publishStatus: 'Published',
+      },
+      {
+        id: 'u-draft',
+        category: 'UpcomingEvent',
+        title: 'Unpublished Draft',
+        summary: 'Hidden.',
+        publishedDate: '2026-10-09',
+        priority: 50,
+        pinned: false,
+        publishStatus: 'Draft',
+      },
+    ];
+
+    assert.equal(isLatestUpdateActive(sampleUpdates[0], '2026-10-10'), true);
+    assert.equal(isLatestUpdateActive(sampleUpdates[2], '2026-10-10'), false);
+    assert.equal(isLatestUpdateActive(sampleUpdates[4], '2026-10-10'), false);
+    assert.equal(isLatestUpdateActive(sampleUpdates[5], '2026-10-10'), false);
+
+    const partitioned = partitionLatestUpdates(sampleUpdates, '2026-10-10');
+    assert.deepEqual(partitioned.announcements.map((u) => u.id), ['u2', 'u1']);
+    assert.deepEqual(partitioned.upcomingEvents.map((u) => u.id), ['u4']);
+
+    const sorted = sortLatestUpdates([sampleUpdates[0], sampleUpdates[1], sampleUpdates[3]]);
+    assert.deepEqual(sorted.map((u) => u.id), ['u2', 'u4', 'u1']);
+  });
+
+  it('computes Impact stats with strict 0 defaults and prefers live activity count when present', () => {
+    assert.deepEqual(
+      computeHomeImpactSummary({
+        statistics: {
+          totalVolunteers: 0,
+          totalActivities: 0,
+          totalEvents: 0,
+          communityOutreachInitiatives: 0,
+          bloodDonationInitiatives: 0,
+          totalVerifiedHours: 0,
+        },
+        liveActivitiesCount: 0,
+        visitorCount: 0,
+      }),
+      {
+        volunteers: 0,
+        activitiesCompleted: 0,
+        verifiedHours: 0,
+        websiteVisitors: 0,
+      }
+    );
+
+    assert.deepEqual(
+      computeHomeImpactSummary({
+        statistics: {
+          totalVolunteers: 45,
+          totalActivities: 3,
+          totalEvents: 4,
+          communityOutreachInitiatives: 2,
+          bloodDonationInitiatives: 1,
+          totalVerifiedHours: 312.5,
+        },
+        liveActivitiesCount: 8,
+        visitorCount: 120,
+      }),
+      {
+        volunteers: 45,
+        activitiesCompleted: 8,
+        verifiedHours: 312.5,
+        websiteVisitors: 120,
+      }
+    );
   });
 
   it('resolves unified merchandise tabs safely', () => {

@@ -141,6 +141,7 @@ export const Navbar: React.FC<NavbarProps> = ({ settings }) => {
       links: [
         { to: '/blog', label: t.nav.blog, icon: BookOpen },
         { to: '/faqs', label: t.nav.faqs, icon: HelpCircle },
+        { to: '/updates', label: t.nav.latestUpdates, icon: Bell },
         { to: '/notices', label: t.nav.notices, icon: Bell },
         { to: '/resources', label: t.nav.usefulResources, icon: FileCheck2 },
         { to: '/certificate-verify', label: t.nav.verifyCertificate, icon: FileCheck2 },

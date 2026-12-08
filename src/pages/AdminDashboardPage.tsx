@@ -15,6 +15,7 @@ import {
   Image,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   Menu,
   MessageSquare,
   Search,
@@ -43,6 +44,7 @@ import type {
   GalleryItem,
   HeroSlideItem,
   HourAuditLog,
+  LatestUpdateItem,
   MerchandiseOrder,
   MerchandiseProduct,
   NssActivity,
@@ -82,6 +84,7 @@ import {
 } from '../components/admin/AdminCmsCommsPanels';
 import { AdminBlogFaqPanel } from '../components/admin/AdminBlogFaqPanel';
 import { AdminMerchandisePanel } from '../components/admin/AdminMerchandisePanel';
+import { AdminLatestUpdatesPanel } from '../components/admin/AdminLatestUpdatesPanel';
 
 interface AdminDashboardPageProps {
   settings: SiteSettings;
@@ -129,6 +132,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
     id: 'grp_content',
     title: 'Content',
     items: [
+      { key: 'latestUpdates', label: 'Latest Updates', icon: Megaphone },
       { key: 'notices', label: 'Notice Board', icon: Bell },
       { key: 'gallery', label: 'Digital Gallery', icon: Image },
       { key: 'blog', label: 'Blog & Articles', icon: BookOpen },
@@ -209,6 +213,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
     DEFAULT_SERVICE_HOURS_RULES
   );
   const [activities, setActivities] = useState<NssActivity[]>([]);
+  const [latestUpdates, setLatestUpdates] = useState<LatestUpdateItem[]>([]);
   const [albums, setAlbums] = useState<GalleryAlbum[]>([]);
   const [galleryItems, setGalleryItems] = useState<GalleryItem[]>([]);
   const [notices, setNotices] = useState<NssNotice[]>([]);
@@ -236,6 +241,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
       setHourAuditLogs(data.hourAuditLogs);
       setServiceHoursRules(data.serviceHoursRules);
       setActivities(data.activities);
+      setLatestUpdates(data.latestUpdates);
       setAlbums(data.albums);
       setGalleryItems(data.galleryItems);
       setNotices(data.notices);
@@ -477,6 +483,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
         {(activeTab === 'overview' || activeTab === 'analytics') && (
           <AdminOverviewAnalytics
             mode={activeTab}
+            userRole={role || 'programme_officer'}
             volunteers={volunteers}
             activities={activities}
             events={events}
@@ -568,6 +575,14 @@ export const AdminDashboardPage: React.FC<AdminDashboardPageProps> = ({
           <AdminGalleryPanel
             albums={albums}
             items={galleryItems}
+            onRefresh={loadData}
+            onFeedback={showFeedback}
+          />
+        )}
+
+        {activeTab === 'latestUpdates' && (
+          <AdminLatestUpdatesPanel
+            updates={latestUpdates}
             onRefresh={loadData}
             onFeedback={showFeedback}
           />

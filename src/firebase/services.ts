@@ -14,7 +14,8 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from './config';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { auth, db, handleFirestoreError, OperationType, storage } from './config';
 import { QueryCache } from '../utils/performance';
 import {
   buildAuditLogDraft,
@@ -43,6 +44,7 @@ import type {
   GalleryItem,
   HeroSlidesDoc,
   HourAuditLog,
+  LatestUpdateItem,
   MembershipStatus,
   MerchandiseOrder,
   MerchandiseOrderItem,
@@ -64,6 +66,8 @@ import type {
   StoreSettings,
   TeamMember,
   UserRole,
+  VisitorAdminAnalytics,
+  VisitorPublicStats,
   VolunteerProfile,
 } from '../types/nss';
 import {
@@ -86,6 +90,7 @@ import {
   isBlogPostVisiblePublicly,
   variantStockKey,
 } from '../utils/store';
+import { isLatestUpdateActive, sortLatestUpdates } from '../utils/homepage';
 
 const clientFallbackLimiter = new SlidingWindowRateLimiter();
 const PUBLIC_CACHE_TTL_MS = 120_000;
@@ -165,6 +170,7 @@ export const DEFAULT_STATISTICS: SiteStatistics = {
   totalVolunteers: 0,
   totalActivities: 0,
   totalEvents: 0,
+  totalVerifiedHours: 0,
   communityOutreachInitiatives: 0,
   bloodDonationInitiatives: 0,
 };
@@ -263,81 +269,48 @@ export const DEFAULT_HERO_SLIDES: HeroSlidesDoc = {
 export const DEFAULT_OBJECTIVES: ObjectivesDoc = {
   items: [
     {
-      id: 'obj-1',
+      id: 'obj-volunteerism',
       icon: 'community',
-      title: 'Understand Community Context',
-      titleHi: 'समुदाय की समझ विकसित करना',
+      title: 'Promote Volunteerism',
+      titleHi: 'स्वयंसेवा को प्रोत्साहन',
       description:
-        'Understand the community in which students work and understand themselves in relation to their community.',
+        'Encourage students to participate in selfless community service.',
       descriptionHi:
-        'उस समुदाय को समझना जिसमें विद्यार्थी कार्य करते हैं और समुदाय के संदर्भ में स्वयं की भूमिका को पहचानना।',
+        'विद्यार्थियों को निःस्वार्थ सामुदायिक सेवा और जन-कल्याण कार्यों में भाग लेने के लिए प्रेरित करना।',
       displayOrder: 1,
     },
     {
-      id: 'obj-2',
-      icon: 'needs',
-      title: 'Identify Needs & Solve Problems',
-      titleHi: 'आवश्यकताओं की पहचान एवं समाधान',
+      id: 'obj-leadership',
+      icon: 'leadership',
+      title: 'Develop Leadership Skills',
+      titleHi: 'नेतृत्व कौशल का विकास',
       description:
-        'Identify community needs and local challenges, actively involving students in collaborative problem-solving.',
+        'Foster leadership, teamwork and organisational abilities through social projects.',
       descriptionHi:
-        'समुदाय की आवश्यकताओं और स्थानीय समस्याओं की पहचान कर विद्यार्थियों को समाधान प्रक्रिया में सहभागी बनाना।',
+        'सामाजिक परियोजनाओं के माध्यम से नेतृत्व क्षमता, टीम वर्क और संगठनात्मक कौशल का विकास करना।',
       displayOrder: 2,
     },
     {
-      id: 'obj-3',
+      id: 'obj-awareness',
       icon: 'civic',
-      title: 'Social & Civic Responsibility',
-      titleHi: 'सामाजिक एवं नागरिक उत्तरदायित्व',
+      title: 'Social Awareness',
+      titleHi: 'सामाजिक जागरूकता',
       description:
-        'Cultivate an enduring sense of social empathy, constitutional duties, and civic responsibility.',
+        'Enhance awareness about social challenges and empower students to address them.',
       descriptionHi:
-        'युवाओं में सामाजिक संवेदनशीलता, संवैधानिक कर्तव्यों और नागरिक उत्तरदायित्व की भावना विकसित करना।',
+        'सामाजिक चुनौतियों के प्रति जागरूकता बढ़ाना और विद्यार्थियों को उनके समाधान के लिए सशक्त बनाना।',
       displayOrder: 3,
     },
     {
-      id: 'obj-4',
-      icon: 'knowledge',
-      title: 'Apply Technical Knowledge',
-      titleHi: 'तकनीकी ज्ञान का व्यावहारिक उपयोग',
-      description:
-        'Apply engineering, digital, and academic knowledge to design practical solutions for community welfare.',
-      descriptionHi:
-        'व्यक्तिगत और सामुदायिक समस्याओं के व्यावहारिक समाधान हेतु अभियांत्रिकी एवं शैक्षणिक ज्ञान का उपयोग करना।',
-      displayOrder: 4,
-    },
-    {
-      id: 'obj-5',
-      icon: 'leadership',
-      title: 'Leadership & Group Harmony',
-      titleHi: 'नेतृत्व एवं सामूहिक समन्वय',
-      description:
-        'Develop competence for group-living, teamwork, shared responsibility, and grassroots youth leadership.',
-      descriptionHi:
-        'सामूहिक कार्य, नेतृत्व क्षमता, साझा दायित्व और राष्ट्रीय एकता की भावना को सुदृढ़ करना।',
-      displayOrder: 5,
-    },
-    {
-      id: 'obj-6',
+      id: 'obj-integration',
       icon: 'democracy',
-      title: 'Community Mobilization',
-      titleHi: 'सामुदायिक सहभागिता का कौशल',
+      title: 'National Integration',
+      titleHi: 'राष्ट्रीय एकता',
       description:
-        'Gain practical skills in mobilizing community participation and upholding democratic dialogue and integration.',
+        'Promote unity and understanding among diverse groups.',
       descriptionHi:
-        'लोकतांत्रिक दृष्टिकोण, राष्ट्रीय सद्भाव और सामुदायिक भागीदारी को संगठित करने का कौशल अर्जित करना।',
-      displayOrder: 6,
-    },
-    {
-      id: 'obj-7',
-      icon: 'outreach',
-      title: 'Sustainability & Public Health',
-      titleHi: 'पर्यावरण एवं जन-स्वास्थ्य सेवा',
-      description:
-        'Practice environmental conservation, rural literacy, digital inclusion, and voluntary health outreach across Godda.',
-      descriptionHi:
-        'गोड्डा क्षेत्र में पर्यावरण संरक्षण, साक्षरता, डिजिटल जागरूकता और जन-स्वास्थ्य अभियानों का संचालन करना।',
-      displayOrder: 7,
+        'विविध समुदायों के बीच एकता, सद्भाव और पारस्परिक समझ को बढ़ावा देना।',
+      displayOrder: 4,
     },
   ],
 };
@@ -671,6 +644,127 @@ export async function fetchPublishedFaqs(maxResults = 100): Promise<FaqItem[]> {
   }
 }
 
+export async function fetchPublishedLatestUpdates(
+  maxResults = 60,
+  includeExpired = false
+): Promise<LatestUpdateItem[]> {
+  try {
+    return await publicQueryCache.getOrFetch(
+      `latestUpdates:${maxResults}:${includeExpired ? 'all' : 'active'}`,
+      PUBLIC_CACHE_TTL_MS,
+      async () => {
+        const q = query(
+          collection(db, 'latestUpdates'),
+          where('publishStatus', '==', 'Published'),
+          limit(maxResults)
+        );
+        const snap = await getDocs(q);
+        const items = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<LatestUpdateItem, 'id'>),
+        }));
+        const filtered = includeExpired ? items : items.filter((item) => isLatestUpdateActive(item));
+        return sortLatestUpdates(filtered);
+      }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'latestUpdates');
+  }
+}
+
+export type PublicMediaSection =
+  | 'branding'
+  | 'activities'
+  | 'gallery'
+  | 'notices'
+  | 'achievements'
+  | 'team';
+
+export async function uploadPublicMediaFile(
+  file: File,
+  section: PublicMediaSection
+): Promise<string> {
+  const allowsPdf = section === 'notices' || section === 'activities';
+  const validImageTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  const isImage = validImageTypes.includes(file.type);
+  const isPdf = allowsPdf && file.type === 'application/pdf';
+
+  if (!isImage && !isPdf) {
+    throw new Error(
+      allowsPdf
+        ? 'Unsupported file type. Please select a JPG, PNG, WebP image or PDF document.'
+        : 'Unsupported image type. Please select a JPG, PNG, or WebP file.'
+    );
+  }
+
+  const maxBytes = isPdf ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new Error(
+      isPdf ? 'Document file size must be 10 MB or less.' : 'Image file size must be 5 MB or less.'
+    );
+  }
+
+  const sanitizedName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'upload';
+  const objectPath = `public/${section}/${Date.now()}_${sanitizedName}`;
+  const storageRef = ref(storage, objectPath);
+  await uploadBytes(storageRef, file, {
+    contentType: file.type,
+    cacheControl: 'public,max-age=3600',
+  });
+  return getDownloadURL(storageRef);
+}
+
+export async function trackAndFetchVisitorStats(): Promise<VisitorPublicStats> {
+  const fallback: VisitorPublicStats = {
+    totalVisits: 0,
+    uniqueVisitors: 0,
+  };
+  try {
+    const resp = await fetch('/api/analytics/visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+    });
+    if (resp.ok) {
+      return (await resp.json()) as VisitorPublicStats;
+    }
+  } catch {
+    // Fallback to public-stats GET below
+  }
+
+  try {
+    const resp = await fetch('/api/analytics/public-stats', {
+      credentials: 'same-origin',
+    });
+    if (resp.ok) {
+      return (await resp.json()) as VisitorPublicStats;
+    }
+  } catch {
+    // Graceful fallback when backend analytics route is unreachable
+  }
+  return fallback;
+}
+
+export async function fetchAdminVisitorAnalytics(): Promise<VisitorAdminAnalytics | null> {
+  const token = await auth.currentUser?.getIdToken().catch(() => null);
+  if (!token) return null;
+  try {
+    const resp = await fetch('/api/analytics/admin-details', {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      credentials: 'same-origin',
+    });
+    if (!resp.ok) {
+      return null;
+    }
+    return (await resp.json()) as VisitorAdminAnalytics;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchActiveMerchandiseProducts(maxResults = 80): Promise<MerchandiseProduct[]> {
   try {
     return await publicQueryCache.getOrFetch(`merchandiseProducts:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
@@ -974,16 +1068,94 @@ export async function fetchPublicVolunteerHoursById(
   const cleaned = normalizeVolunteerIdInput(volunteerId);
   if (!cleaned || !isValidVolunteerLookupId(cleaned)) return null;
   await verifySubmissionSecurity('lookup_hours');
-  try {
-    const snap = await getDoc(doc(db, 'publicVolunteerHours', cleaned));
-    if (!snap.exists()) return null;
-    return snap.data() as PublicVolunteerHoursLedger;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `publicVolunteerHours/${cleaned}`);
+
+  const [apiResult, firestoreResult] = await Promise.allSettled([
+    fetch(`/api/public-hours/${encodeURIComponent(cleaned)}`, {
+      cache: 'no-store',
+    }).then(async (resp) => {
+      if (!resp.ok) return null;
+      const body = (await resp.json().catch(() => null)) as {
+        ledger?: PublicVolunteerHoursLedger;
+      } | null;
+      return body?.ledger || null;
+    }),
+    getDoc(doc(db, 'publicVolunteerHours', cleaned)).then((snap) =>
+      snap.exists() ? (snap.data() as PublicVolunteerHoursLedger) : null
+    ),
+  ]);
+
+  const apiLedger = apiResult.status === 'fulfilled' ? apiResult.value : null;
+  const fsLedger = firestoreResult.status === 'fulfilled' ? firestoreResult.value : null;
+
+  if (apiLedger && fsLedger) {
+    return (apiLedger.lastUpdatedIso || '') >= (fsLedger.lastUpdatedIso || '')
+      ? apiLedger
+      : fsLedger;
   }
+  if (apiLedger) return apiLedger;
+  if (fsLedger) return fsLedger;
+  if (firestoreResult.status === 'rejected') {
+    handleFirestoreError(firestoreResult.reason, OperationType.GET, `publicVolunteerHours/${cleaned}`);
+  }
+  return null;
 }
 
 // ---------- ADMIN / PROGRAMME OFFICER OPERATIONS ----------
+
+export async function syncUnitStatisticsAggregate(params: {
+  volunteers: VolunteerProfile[];
+  activities: NssActivity[];
+  events: NssEvent[];
+  attendance: AttendanceRecord[];
+  rules: ServiceHoursRulesConfig;
+  actorUid: string;
+}): Promise<SiteStatistics | null> {
+  try {
+    const existingSnap = await getDoc(doc(db, 'siteContent', 'statistics'));
+    const existingData = existingSnap.exists()
+      ? { ...DEFAULT_STATISTICS, ...(existingSnap.data().data as Partial<SiteStatistics>) }
+      : { ...DEFAULT_STATISTICS };
+
+    const activeVolunteers = params.volunteers.filter((v) => v.membershipStatus === 'Active').length;
+    const publishedActivities = params.activities.filter((a) => a.publishStatus === 'Published').length;
+    const publishedEvents = params.events.filter((e) => e.publishStatus === 'Published').length;
+
+    const approvedAttendanceHours = params.attendance
+      .filter((r) => resolveAttendanceVerificationStatus(r) === 'Approved' && isRecordEligibleForHours(r, params.rules))
+      .reduce((sum, r) => sum + Math.max(0, Number(r.hoursCredited || 0)), 0);
+    const adjustmentHours = params.volunteers
+      .filter((v) => v.membershipStatus === 'Active')
+      .reduce((sum, v) => sum + Math.max(0, Number(v.adjustmentHours || 0)), 0);
+    const totalVerifiedHours = Math.round((approvedAttendanceHours + adjustmentHours) * 100) / 100;
+
+    const nextStats: SiteStatistics = {
+      ...existingData,
+      totalVolunteers: activeVolunteers,
+      totalActivities: publishedActivities,
+      totalEvents: publishedEvents,
+      totalVerifiedHours,
+    };
+
+    const unchanged =
+      existingData.totalVolunteers === nextStats.totalVolunteers &&
+      existingData.totalActivities === nextStats.totalActivities &&
+      existingData.totalEvents === nextStats.totalEvents &&
+      Number(existingData.totalVerifiedHours || 0) === nextStats.totalVerifiedHours;
+
+    if (!unchanged) {
+      await setDoc(doc(db, 'siteContent', 'statistics'), {
+        sectionKey: 'statistics',
+        data: nextStats,
+        updatedBy: params.actorUid,
+        updatedAt: serverTimestamp(),
+      });
+      invalidatePublicCache('siteContent:statistics');
+    }
+    return nextStats;
+  } catch {
+    return null;
+  }
+}
 
 export async function fetchAllAdminCollections(): Promise<{
   volunteers: VolunteerProfile[];
@@ -993,6 +1165,7 @@ export async function fetchAllAdminCollections(): Promise<{
   hourAuditLogs: HourAuditLog[];
   serviceHoursRules: ServiceHoursRulesConfig;
   activities: NssActivity[];
+  latestUpdates: LatestUpdateItem[];
   albums: GalleryAlbum[];
   galleryItems: GalleryItem[];
   notices: NssNotice[];
@@ -1017,6 +1190,7 @@ export async function fetchAllAdminCollections(): Promise<{
       auditSnap,
       serviceHoursRules,
       actSnap,
+      updatesSnap,
       albSnap,
       itemSnap,
       notSnap,
@@ -1039,6 +1213,7 @@ export async function fetchAllAdminCollections(): Promise<{
       getDocs(query(collection(db, 'hourAuditLogs'), orderBy('createdAt', 'desc'), limit(300))).catch(() => null),
       fetchServiceHoursRules(),
       getDocs(collection(db, 'activities')),
+      getDocs(collection(db, 'latestUpdates')).catch(() => null),
       getDocs(collection(db, 'galleryAlbums')),
       getDocs(collection(db, 'galleryItems')),
       getDocs(collection(db, 'notices')),
@@ -1055,16 +1230,37 @@ export async function fetchAllAdminCollections(): Promise<{
       getDocs(collection(db, 'admins')),
     ]);
 
+    const volunteers = volSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VolunteerProfile, 'id'>) }));
+    const events = evtSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssEvent, 'id'>) }));
+    const attendance = attSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceRecord, 'id'>) }));
+    const activities = actSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssActivity, 'id'>) }));
+
+    if (auth.currentUser?.uid) {
+      void syncUnitStatisticsAggregate({
+        volunteers,
+        activities,
+        events,
+        attendance,
+        rules: serviceHoursRules,
+        actorUid: auth.currentUser.uid,
+      });
+    }
+
     return {
-      volunteers: volSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VolunteerProfile, 'id'>) })),
-      events: evtSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssEvent, 'id'>) })),
+      volunteers,
+      events,
       registrations: regSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventRegistration, 'id'>) })),
-      attendance: attSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceRecord, 'id'>) })),
+      attendance,
       hourAuditLogs: auditSnap
         ? auditSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<HourAuditLog, 'id'>) }))
         : [],
       serviceHoursRules,
-      activities: actSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssActivity, 'id'>) })),
+      activities,
+      latestUpdates: updatesSnap
+        ? sortLatestUpdates(
+            updatesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LatestUpdateItem, 'id'>) }))
+          )
+        : [],
       albums: albSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryAlbum, 'id'>) })),
       galleryItems: itemSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryItem, 'id'>) })),
       notices: notSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssNotice, 'id'>) })),
