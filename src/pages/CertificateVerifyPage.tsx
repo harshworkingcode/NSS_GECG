@@ -79,12 +79,12 @@ export const CertificateVerifyPage: React.FC = () => {
                 value={certIdInput}
                 onChange={(e) => setCertIdInput(e.target.value)}
                 placeholder={t.verify.inputPlaceholder}
-                className="flex-1 px-3.5 py-2.5 border border-slate-200 rounded-md text-sm font-mono uppercase"
+                className="flex-1 px-3.5 py-2.5 border border-slate-200 rounded-md text-sm font-mono uppercase focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
               />
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-[#14213D] text-white text-sm font-semibold rounded-md hover:bg-[#1E3158] transition-colors disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-2 min-h-[42px] px-6 py-2.5 bg-[#14213D] text-white text-sm font-semibold rounded-md hover:bg-[#1E3158] transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
               >
                 <Search className="w-4 h-4" aria-hidden="true" />
                 <span>{loading ? t.verify.searching : t.verify.verifyButton}</span>

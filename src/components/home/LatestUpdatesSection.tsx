@@ -219,7 +219,7 @@ export const LatestUpdatesSection: React.FC<LatestUpdatesSectionProps> = ({
             {/* Mobile & Tablet Clean Segmented Switcher */}
             <div className="lg:hidden space-y-4">
               <div
-                className="grid grid-cols-3 sm:flex sm:flex-wrap gap-2 border-b border-slate-200 pb-3"
+                className="flex flex-wrap gap-2 border-b border-slate-200 pb-3"
                 role="tablist"
                 aria-label={t.home.latestUpdatesHeading}
               >
@@ -238,7 +238,7 @@ export const LatestUpdatesSection: React.FC<LatestUpdatesSectionProps> = ({
                       role="tab"
                       aria-selected={active}
                       onClick={() => setMobileTab(tab.id)}
-                      className={`min-h-[42px] px-2.5 sm:px-3.5 py-2 text-xs font-semibold rounded-lg border text-center transition-colors ${
+                      className={`flex-1 min-w-fit min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded-lg border text-center whitespace-nowrap transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#14213D] text-white border-[#14213D]'
                           : 'bg-[#F3F5F7] text-[#14213D] border-slate-200 hover:bg-slate-200/70'
@@ -258,30 +258,71 @@ export const LatestUpdatesSection: React.FC<LatestUpdatesSectionProps> = ({
                 </div>
               ) : (
                 <ul className="bg-[#F3F5F7]/75 border border-slate-200 rounded-xl px-4 py-2">
-                  {mobileFilteredItems.map((item) => (
-                    <li
-                      key={item.id}
-                      className="py-3.5 border-b last:border-b-0 border-slate-200/80"
-                    >
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B7280]">
-                        <span className="font-semibold text-[#D71920]">
-                          {categoryLabel(item.category)}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums font-medium text-[#14213D]">
-                          {formatReadableDate(item.publishedDate, lang)}
-                        </span>
-                      </div>
-                      <h4 className="mt-1 font-heading text-sm font-semibold text-[#14213D]">
-                        {pickText(item.title, item.titleHi)}
-                      </h4>
-                      {pickText(item.summary, item.summaryHi) && (
-                        <p className="mt-1 text-xs text-[#4B5563] line-clamp-2">
-                          {pickText(item.summary, item.summaryHi)}
-                        </p>
-                      )}
-                    </li>
-                  ))}
+                  {mobileFilteredItems.map((item) => {
+                    const summary = pickText(item.summary, item.summaryHi);
+                    const linkUrl =
+                      (item.actionUrl && isSafeUrl(item.actionUrl) && item.actionUrl) ||
+                      (item.attachmentUrl && isSafeUrl(item.attachmentUrl) && item.attachmentUrl) ||
+                      '';
+                    const isExternal = /^https?:\/\//i.test(linkUrl);
+
+                    return (
+                      <li
+                        key={item.id}
+                        className="py-3.5 border-b last:border-b-0 border-slate-200/80"
+                      >
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B7280]">
+                          <span className="font-semibold text-[#D71920]">
+                            {categoryLabel(item.category)}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums font-medium text-[#14213D]">
+                            {formatReadableDate(item.publishedDate, lang)}
+                          </span>
+                          {item.venue && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="inline-flex items-center gap-1 text-[#4B5563]">
+                                <MapPin className="w-3 h-3 text-[#6B7280]" aria-hidden="true" />
+                                <span>{item.venue}</span>
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <h4 className="mt-1 font-heading text-sm font-semibold text-[#14213D] leading-snug">
+                          {pickText(item.title, item.titleHi)}
+                        </h4>
+                        {summary && (
+                          <p className="mt-1 text-xs text-[#4B5563] line-clamp-2 leading-relaxed">
+                            {summary}
+                          </p>
+                        )}
+                        {linkUrl && (
+                          <div className="mt-2">
+                            {isExternal ? (
+                              <a
+                                href={linkUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#D71920] hover:text-[#B51218] transition-colors"
+                              >
+                                <span>{t.updates.openLink}</span>
+                                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                              </a>
+                            ) : (
+                              <Link
+                                to={linkUrl}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#D71920] hover:text-[#B51218] transition-colors"
+                              >
+                                <span>{t.updates.openLink}</span>
+                                <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                              </Link>
+                            )}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>

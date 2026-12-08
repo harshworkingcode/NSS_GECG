@@ -201,7 +201,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ contact }) => {
                   aria-describedby={errors.name ? 'contact-name-error' : undefined}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm"
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                 />
                 {errors.name && (
                   <p id="contact-name-error" role="alert" className="mt-1 text-xs text-[#D71920]">
@@ -223,7 +223,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ contact }) => {
                   aria-describedby={errors.email ? 'contact-email-error' : undefined}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm"
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                 />
                 {errors.email && (
                   <p id="contact-email-error" role="alert" className="mt-1 text-xs text-[#D71920]">
@@ -245,7 +245,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ contact }) => {
                   aria-describedby={errors.subject ? 'contact-subject-error' : undefined}
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm"
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                 />
                 {errors.subject && (
                   <p id="contact-subject-error" role="alert" className="mt-1 text-xs text-[#D71920]">
@@ -267,7 +267,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ contact }) => {
                   aria-describedby={errors.message ? 'contact-message-error' : undefined}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm"
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                 />
                 {errors.message && (
                   <p id="contact-message-error" role="alert" className="mt-1 text-xs text-[#D71920]">
@@ -279,7 +279,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ contact }) => {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 bg-[#14213D] text-white text-sm font-semibold rounded-md hover:bg-[#1E3158] transition-colors disabled:opacity-50"
+                className="w-full py-3 bg-[#14213D] text-white text-sm font-semibold rounded-md hover:bg-[#1E3158] transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {submitting ? t.common.loading : t.contact.sendButton}
               </button>

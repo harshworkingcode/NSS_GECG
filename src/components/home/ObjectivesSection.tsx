@@ -48,7 +48,6 @@ export const ObjectivesSection: React.FC<ObjectivesSectionProps> = ({ objectives
                   <img
                     src={imageSrc}
                     alt={title}
-                    loading="lazy"
                     decoding="async"
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />

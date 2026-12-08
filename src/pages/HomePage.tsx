@@ -156,15 +156,15 @@ export const HomePage: React.FC<HomePageProps> = ({
         onMouseEnter={() => setHeroPaused(true)}
         onMouseLeave={() => setHeroPaused(false)}
       >
-        <div className="relative w-full h-[260px] sm:h-[430px] lg:h-[560px] xl:h-[620px]">
-          <AnimatePresence mode="wait">
+        <div className="relative w-full h-[270px] sm:h-[430px] lg:h-[550px] xl:h-[600px]">
+          <AnimatePresence initial={false}>
             {currentHeroSlide && (
               <motion.div
                 key={currentHeroSlide.id}
-                initial={{ opacity: 0.25 }}
+                initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                exit={{ opacity: 0.25 }}
-                transition={{ duration: 0.5, ease: 'easeInOut' }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.4, ease: 'easeOut' }}
                 className="absolute inset-0"
               >
                 <img
@@ -176,6 +176,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                   )}
                   loading="eager"
                   decoding="async"
+                  fetchPriority={heroIdx === 0 ? 'high' : 'auto'}
                   referrerPolicy="no-referrer"
                   className={`w-full h-full object-cover ${
                     currentHeroSlide.focalPoint === 'top' ? 'object-[50%_28%]' : 'object-center'
@@ -191,22 +192,22 @@ export const HomePage: React.FC<HomePageProps> = ({
                 type="button"
                 onClick={() => setHeroIdx((prev) => getPrevSlideIndex(prev, slides.length))}
                 aria-label={t.home.heroPrevSlide}
-                className="absolute left-2 sm:left-5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white/80 sm:bg-white/90 hover:bg-white text-[#14213D] border border-slate-200 shadow-sm flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D]"
+                className="absolute left-2.5 sm:left-5 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/85 sm:bg-white/90 hover:bg-white text-[#14213D] border border-slate-200 shadow-sm flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D]"
               >
-                <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+                <ChevronLeft className="w-5 h-5" aria-hidden="true" />
               </button>
 
               <button
                 type="button"
                 onClick={() => setHeroIdx((prev) => getNextSlideIndex(prev, slides.length))}
                 aria-label={t.home.heroNextSlide}
-                className="absolute right-2 sm:right-5 top-1/2 -translate-y-1/2 z-10 w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-white/80 sm:bg-white/90 hover:bg-white text-[#14213D] border border-slate-200 shadow-sm flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D]"
+                className="absolute right-2.5 sm:right-5 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white/85 sm:bg-white/90 hover:bg-white text-[#14213D] border border-slate-200 shadow-sm flex items-center justify-center transition-all duration-200 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14213D]"
               >
-                <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
+                <ChevronRight className="w-5 h-5" aria-hidden="true" />
               </button>
 
               <div
-                className="absolute bottom-2.5 sm:bottom-3.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-white/85 backdrop-blur-xs border border-slate-200/80"
+                className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full bg-white/85 backdrop-blur-xs border border-slate-200/80"
                 role="tablist"
                 aria-label={t.home.heroSlideLabel}
               >
@@ -218,12 +219,16 @@ export const HomePage: React.FC<HomePageProps> = ({
                     aria-selected={idx === heroIdx}
                     aria-label={`${t.home.heroSlideLabel} ${idx + 1}`}
                     onClick={() => setHeroIdx(idx)}
-                    className={`h-1.5 sm:h-2 rounded-full transition-all ${
-                      idx === heroIdx
-                        ? 'w-5 sm:w-6 bg-[#D71920]'
-                        : 'w-1.5 sm:w-2 bg-[#14213D]/35 hover:bg-[#14213D]/65'
-                    }`}
-                  />
+                    className="py-1 px-0.5 flex items-center justify-center cursor-pointer"
+                  >
+                    <span
+                      className={`block h-1.5 sm:h-2 rounded-full transition-all duration-200 ${
+                        idx === heroIdx
+                          ? 'w-5 sm:w-6 bg-[#D71920]'
+                          : 'w-1.5 sm:w-2 bg-[#14213D]/35 hover:bg-[#14213D]/65'
+                      }`}
+                    />
+                  </button>
                 ))}
               </div>
             </>
@@ -270,20 +275,24 @@ export const HomePage: React.FC<HomePageProps> = ({
       {/* Event Details Modal (Opened directly from Our Latest Events "View Details") */}
       {selectedEvent && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#14213D]/55 backdrop-blur-[1px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="home-event-modal-title"
+          onClick={() => setSelectedEvent(null)}
         >
-          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 border border-slate-200 space-y-5">
+          <div
+            className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-8 border border-slate-200 shadow-xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-4">
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs font-semibold text-[#D71920]">
                   {selectedEvent.category} · {selectedEvent.date}
                 </p>
                 <h3
                   id="home-event-modal-title"
-                  className="mt-1 font-heading text-2xl font-bold text-[#14213D]"
+                  className="mt-1 font-heading text-xl sm:text-2xl font-bold text-[#14213D]"
                 >
                   {pickText(selectedEvent.title, selectedEvent.titleHi)}
                 </h3>
@@ -292,7 +301,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                 type="button"
                 onClick={() => setSelectedEvent(null)}
                 aria-label={t.common.close}
-                className="p-2 border border-slate-200 rounded-md text-[#252525] hover:bg-[#F3F5F7]"
+                className="p-2 border border-slate-200 rounded-md text-[#252525] hover:bg-[#F3F5F7] min-w-[40px] min-h-[40px] flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>

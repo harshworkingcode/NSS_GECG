@@ -135,7 +135,7 @@ export const GalleryPage: React.FC = () => {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
         {/* Controls */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-200">
-          <div className="inline-flex bg-[#F3F5F7] p-1 rounded-lg self-start" role="group" aria-label="Gallery media type">
+          <div className="grid grid-cols-2 sm:inline-flex bg-[#F3F5F7] p-1.5 rounded-lg w-full md:w-auto gap-1" role="group" aria-label="Gallery media type">
             <button
               type="button"
               aria-pressed={mediaTab === 'photos'}
@@ -143,7 +143,7 @@ export const GalleryPage: React.FC = () => {
                 setMediaTab('photos');
                 setSelectedAlbum(null);
               }}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors min-h-[36px] cursor-pointer ${
                 mediaTab === 'photos' ? 'bg-white text-[#14213D] shadow-xs' : 'text-[#4B5563] hover:text-[#14213D]'
               }`}
             >
@@ -156,7 +156,7 @@ export const GalleryPage: React.FC = () => {
                 setMediaTab('videos');
                 setSelectedAlbum(null);
               }}
-              className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+              className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors min-h-[36px] cursor-pointer ${
                 mediaTab === 'videos' ? 'bg-white text-[#14213D] shadow-xs' : 'text-[#4B5563] hover:text-[#14213D]'
               }`}
             >
@@ -179,7 +179,7 @@ export const GalleryPage: React.FC = () => {
                   setVisibleAlbumsCount(pageStep);
                 }}
                 placeholder={t.gallery.searchPlaceholder}
-                className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-md text-sm"
+                className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
               />
             </div>
             <label htmlFor="gallery-cat" className="sr-only">
@@ -192,7 +192,7 @@ export const GalleryPage: React.FC = () => {
                 setCategory(e.target.value);
                 setVisibleAlbumsCount(pageStep);
               }}
-              className="px-3 py-2 border border-slate-200 rounded-md text-sm bg-white"
+              className="px-3 py-2 border border-slate-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
             >
               <option value="ALL">{t.gallery.allCategories}</option>
               {GALLERY_CATEGORIES.map((c) => (
@@ -384,16 +384,17 @@ export const GalleryPage: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label="Full screen image viewer"
+          onClick={() => setLightboxItem(null)}
         >
           <button
             type="button"
             onClick={() => setLightboxItem(null)}
             aria-label={t.common.close}
-            className="absolute top-4 right-4 p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-full"
+            className="absolute top-4 right-4 p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-full min-w-[44px] min-h-[44px] flex items-center justify-center cursor-pointer"
           >
             <X className="w-6 h-6" />
           </button>
-          <div className="max-w-5xl w-full flex flex-col items-center">
+          <div className="max-w-5xl w-full flex flex-col items-center" onClick={(e) => e.stopPropagation()}>
             <img
               src={lightboxItem.url}
               alt={pickText(lightboxItem.caption, lightboxItem.captionHi)}

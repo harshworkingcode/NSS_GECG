@@ -89,7 +89,7 @@ export const MerchandisePage: React.FC = () => {
 
           {/* Consolidated Store Hub Tabs: Shop Products | My Cart | Track My Order */}
           <div
-            className="inline-flex flex-wrap items-center gap-1.5 p-1 bg-[#1E3158] rounded-lg"
+            className="flex flex-wrap items-center gap-1.5 p-1.5 bg-[#1E3158] rounded-lg w-full sm:w-auto sm:inline-flex"
             role="tablist"
             aria-label="Merchandise sections"
           >
@@ -98,7 +98,7 @@ export const MerchandisePage: React.FC = () => {
               role="tab"
               aria-selected={activeTab === 'shop'}
               onClick={() => setActiveTab('shop')}
-              className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap min-h-[38px] cursor-pointer ${
                 activeTab === 'shop'
                   ? 'bg-white text-[#14213D]'
                   : 'text-slate-200 hover:text-white'
@@ -113,7 +113,7 @@ export const MerchandisePage: React.FC = () => {
               role="tab"
               aria-selected={activeTab === 'cart' || activeTab === 'checkout'}
               onClick={() => setActiveTab('cart')}
-              className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap min-h-[38px] cursor-pointer ${
                 activeTab === 'cart' || activeTab === 'checkout'
                   ? 'bg-white text-[#14213D]'
                   : 'text-slate-200 hover:text-white'
@@ -137,7 +137,7 @@ export const MerchandisePage: React.FC = () => {
               role="tab"
               aria-selected={activeTab === 'orders'}
               onClick={() => setActiveTab('orders')}
-              className={`inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-md transition-colors whitespace-nowrap min-h-[38px] cursor-pointer ${
                 activeTab === 'orders'
                   ? 'bg-white text-[#14213D]'
                   : 'text-slate-200 hover:text-white'
@@ -176,11 +176,11 @@ export const MerchandisePage: React.FC = () => {
         ) : (
           <>
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex flex-wrap gap-1.5 p-1 bg-[#F3F5F7] rounded-lg">
+              <div className="flex flex-wrap gap-1.5 p-1.5 bg-[#F3F5F7] rounded-lg">
                 <button
                   type="button"
                   onClick={() => setCategory('ALL')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  className={`flex-auto sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap min-h-[36px] cursor-pointer ${
                     category === 'ALL'
                       ? 'bg-white text-[#14213D] shadow-xs'
                       : 'text-[#6B7280] hover:text-[#14213D]'
@@ -193,7 +193,7 @@ export const MerchandisePage: React.FC = () => {
                     key={cat}
                     type="button"
                     onClick={() => setCategory(cat)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    className={`flex-auto sm:flex-initial px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap min-h-[36px] cursor-pointer ${
                       category === cat
                         ? 'bg-white text-[#14213D] shadow-xs'
                         : 'text-[#6B7280] hover:text-[#14213D]'
@@ -215,7 +215,7 @@ export const MerchandisePage: React.FC = () => {
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={t.store.searchPlaceholder}
                   aria-label={t.store.searchPlaceholder}
-                  className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-[#14213D]"
+                  className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                 />
               </div>
             </div>
@@ -240,7 +240,7 @@ export const MerchandisePage: React.FC = () => {
                   return (
                     <article
                       key={product.id}
-                      className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col hover:border-slate-300 transition-colors"
+                      className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col hover:border-slate-300 hover:shadow-xs transition-all duration-200"
                     >
                       <Link
                         to={`/merchandise/${product.slug || product.id}`}
@@ -268,7 +268,7 @@ export const MerchandisePage: React.FC = () => {
                         </div>
                         <Link
                           to={`/merchandise/${product.slug || product.id}`}
-                          className="mt-1.5 font-heading text-base font-semibold text-[#14213D] hover:text-[#D71920]"
+                          className="mt-1.5 font-heading text-base font-semibold text-[#14213D] hover:text-[#D71920] transition-colors"
                         >
                           {pickText(product.name, product.nameHi)}
                         </Link>
@@ -284,7 +284,7 @@ export const MerchandisePage: React.FC = () => {
                               type="button"
                               disabled={product.totalStock <= 0}
                               onClick={() => addItem(product, defaultSize, defaultColor, 1)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md hover:bg-[#1E3158] disabled:opacity-45 transition-colors whitespace-nowrap"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md hover:bg-[#1E3158] disabled:opacity-45 transition-colors whitespace-nowrap min-h-[38px] cursor-pointer"
                             >
                               <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
                               <span>{t.store.addToCart}</span>

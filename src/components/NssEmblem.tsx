@@ -65,12 +65,14 @@ export const InstitutionalBrandLockup: React.FC<InstitutionalBrandLockupProps> =
         <img
           src={nssSrc}
           alt="National Service Scheme (NSS) Logo"
+          decoding="async"
           referrerPolicy="no-referrer"
           className={`${logoSize} object-contain rounded-full bg-white p-0.5 shrink-0`}
         />
         <img
           src={collegeSrc}
           alt="Government Engineering College Godda Logo"
+          decoding="async"
           referrerPolicy="no-referrer"
           className={`${logoSize} object-contain rounded-full bg-white p-0.5 shrink-0`}
         />

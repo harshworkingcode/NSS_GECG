@@ -142,10 +142,13 @@ export const Footer: React.FC<FooterProps> = ({ settings, contact }) => {
             <h3 className="font-heading text-xs font-bold uppercase tracking-wider text-slate-300 mb-3">
               {t.footer.essentialLinks}
             </h3>
-            <ul className="grid grid-cols-2 sm:grid-cols-1 gap-x-6 gap-y-2 text-sm text-slate-200">
+            <ul className="grid grid-cols-2 sm:grid-cols-1 gap-x-6 gap-y-1.5 text-sm text-slate-200">
               {essentialLinks.map((link) => (
                 <li key={link.to}>
-                  <Link to={link.to} className="hover:text-[#D4A017] transition-colors">
+                  <Link
+                    to={link.to}
+                    className="inline-block py-0.5 hover:text-[#D4A017] transition-colors"
+                  >
                     {link.label}
                   </Link>
                 </li>
@@ -188,7 +191,7 @@ export const Footer: React.FC<FooterProps> = ({ settings, contact }) => {
             <div className="flex flex-wrap items-center gap-2.5">
               {followUsItems.map((item) => {
                 const Icon = item.icon;
-                const sharedClass = `inline-flex items-center justify-center w-9 h-9 rounded-lg bg-white/10 border border-white/15 text-white ${item.hoverClass} hover:-translate-y-0.5 transition-all duration-200`;
+                const sharedClass = `inline-flex items-center justify-center w-10 h-10 rounded-lg bg-white/10 border border-white/15 text-white ${item.hoverClass} hover:-translate-y-0.5 transition-all duration-200`;
 
                 if (item.href) {
                   const isExternalHttp = item.href.startsWith('http');

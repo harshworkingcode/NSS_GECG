@@ -89,8 +89,12 @@ export const EventsPage: React.FC = () => {
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
         {/* Controls Row */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-200">
-          <div className="flex flex-wrap gap-1.5 bg-[#F3F5F7] p-1 rounded-lg self-start" role="group" aria-label="Event category filter">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 pb-6 border-b border-slate-200">
+          <div
+            className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 bg-[#F3F5F7] p-1.5 rounded-lg w-full sm:w-auto"
+            role="group"
+            aria-label="Event category filter"
+          >
             {(['ALL', 'Upcoming', 'Ongoing', 'Completed'] as const).map((item) => {
               const label =
                 item === 'ALL'
@@ -109,7 +113,7 @@ export const EventsPage: React.FC = () => {
                     setTab(item);
                     setVisibleCount(pageStep);
                   }}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                  className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap text-center cursor-pointer min-h-[36px] ${
                     tab === item
                       ? 'bg-white text-[#14213D] shadow-xs'
                       : 'text-[#4B5563] hover:text-[#14213D]'
@@ -121,12 +125,16 @@ export const EventsPage: React.FC = () => {
             })}
           </div>
 
-          <div className="inline-flex items-center gap-1 bg-[#F3F5F7] p-1 rounded-lg self-start" role="group" aria-label="Event view mode">
+          <div
+            className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 bg-[#F3F5F7] p-1.5 rounded-lg w-full sm:w-auto"
+            role="group"
+            aria-label="Event view mode"
+          >
             <button
               type="button"
               aria-pressed={viewMode === 'list'}
               onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer min-h-[36px] ${
                 viewMode === 'list' ? 'bg-white text-[#14213D] shadow-xs' : 'text-[#4B5563] hover:text-[#14213D]'
               }`}
             >
@@ -137,7 +145,7 @@ export const EventsPage: React.FC = () => {
               type="button"
               aria-pressed={viewMode === 'calendar'}
               onClick={() => setViewMode('calendar')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer min-h-[36px] ${
                 viewMode === 'calendar' ? 'bg-white text-[#14213D] shadow-xs' : 'text-[#4B5563] hover:text-[#14213D]'
               }`}
             >
@@ -290,25 +298,29 @@ export const EventsPage: React.FC = () => {
       {/* Event Details Modal */}
       {selectedEvent && (
         <div
-          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#14213D]/55 backdrop-blur-[1px] flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="event-modal-title"
+          onClick={() => setSelectedEvent(null)}
         >
-          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 border border-slate-200">
+          <div
+            className="bg-white rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-5 sm:p-8 border border-slate-200 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-4">
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs font-semibold text-[#D71920]">
                   {selectedEvent.category} · {selectedEvent.date}
                 </p>
-                <h2 id="event-modal-title" className="mt-1 font-heading text-2xl font-bold text-[#14213D]">
+                <h2 id="event-modal-title" className="mt-1 font-heading text-xl sm:text-2xl font-bold text-[#14213D]">
                   {pickText(selectedEvent.title, selectedEvent.titleHi)}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedEvent(null)}
-                className="px-3 py-1.5 border border-slate-200 rounded-md text-xs font-semibold text-[#252525] hover:bg-[#F3F5F7]"
+                className="px-3.5 py-2 border border-slate-200 rounded-md text-xs font-semibold text-[#252525] hover:bg-[#F3F5F7] min-h-[38px] shrink-0 cursor-pointer"
               >
                 {t.common.close}
               </button>

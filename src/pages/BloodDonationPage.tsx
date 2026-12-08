@@ -242,7 +242,7 @@ export const BloodDonationPage: React.FC = () => {
                   aria-describedby={errors.name ? 'donor-name-error' : undefined}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm"
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                 />
                 {errors.name && (
                   <p id="donor-name-error" role="alert" className="mt-1 text-xs text-[#D71920]">
@@ -267,7 +267,7 @@ export const BloodDonationPage: React.FC = () => {
                     aria-describedby={errors.age ? 'donor-age-error' : undefined}
                     value={age}
                     onChange={(e) => setAge(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm tabular-nums"
+                    className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                   />
                   {errors.age && (
                     <p id="donor-age-error" role="alert" className="mt-1 text-xs text-[#D71920]">
@@ -286,7 +286,7 @@ export const BloodDonationPage: React.FC = () => {
                     aria-required="true"
                     value={bloodGroup}
                     onChange={(e) => setBloodGroup(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm bg-white"
+                    className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                   >
                     {BLOOD_GROUPS.map((bg) => (
                       <option key={bg} value={bg}>
@@ -311,7 +311,7 @@ export const BloodDonationPage: React.FC = () => {
                     aria-describedby={errors.contactNumber ? 'donor-phone-error' : undefined}
                     value={contactNumber}
                     onChange={(e) => setContactNumber(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm tabular-nums"
+                    className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                   />
                   {errors.contactNumber && (
                     <p id="donor-phone-error" role="alert" className="mt-1 text-xs text-[#D71920]">
@@ -332,7 +332,7 @@ export const BloodDonationPage: React.FC = () => {
                     aria-describedby={errors.email ? 'donor-email-error' : undefined}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm"
+                    className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                   />
                   {errors.email && (
                     <p id="donor-email-error" role="alert" className="mt-1 text-xs text-[#D71920]">
@@ -355,7 +355,7 @@ export const BloodDonationPage: React.FC = () => {
                   aria-describedby={errors.location ? 'donor-location-error' : undefined}
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm"
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                 />
                 {errors.location && (
                   <p id="donor-location-error" role="alert" className="mt-1 text-xs text-[#D71920]">
@@ -377,7 +377,7 @@ export const BloodDonationPage: React.FC = () => {
                   aria-describedby={errors.availability ? 'donor-availability-error' : undefined}
                   value={availability}
                   onChange={(e) => setAvailability(e.target.value)}
-                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm"
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
                 />
                 {errors.availability && (
                   <p id="donor-availability-error" role="alert" className="mt-1 text-xs text-[#D71920]">
@@ -431,7 +431,7 @@ export const BloodDonationPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 bg-[#D71920] text-white text-sm font-semibold rounded-md hover:bg-[#B51218] transition-colors disabled:opacity-50"
+                className="w-full min-h-[44px] py-3 bg-[#D71920] text-white text-sm font-semibold rounded-md hover:bg-[#B51218] transition-colors disabled:opacity-50 cursor-pointer"
               >
                 {submitting ? t.common.loading : t.blood.submitButton}
               </button>

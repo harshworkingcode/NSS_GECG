@@ -66,6 +66,8 @@ const CampusMarker: React.FC<{
   );
 };
 
+let globalMapQuotaExceeded = false;
+
 export const CampusMap: React.FC<CampusMapProps> = ({
   lat,
   lng,
@@ -77,10 +79,13 @@ export const CampusMap: React.FC<CampusMapProps> = ({
   darkSurface = false,
 }) => {
   const apiKey = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined)?.trim() || '';
-  const [mapUnavailable, setMapUnavailable] = useState(false);
+  const [mapUnavailable, setMapUnavailable] = useState(() => globalMapQuotaExceeded);
 
   useEffect(() => {
-    const onQuotaExceeded = () => setMapUnavailable(true);
+    const onQuotaExceeded = () => {
+      globalMapQuotaExceeded = true;
+      setMapUnavailable(true);
+    };
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
@@ -148,7 +153,7 @@ export const CampusMap: React.FC<CampusMapProps> = ({
           <iframe
             title={`Google Map — ${institutionName}`}
             src={embedMapSrc}
-            loading="lazy"
+            loading="eager"
             referrerPolicy="no-referrer-when-downgrade"
             className="w-full h-full border-0"
             allowFullScreen

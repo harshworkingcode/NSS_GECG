@@ -132,16 +132,16 @@ export const VoicesCarouselSection: React.FC<VoicesCarouselSectionProps> = ({ vo
                   key={currentVoice.id}
                   initial={
                     prefersReducedMotion
-                      ? { opacity: 0.9 }
-                      : { opacity: 0, x: direction > 0 ? 32 : -32 }
+                      ? { opacity: 0.96 }
+                      : { opacity: 0, x: direction > 0 ? 22 : -22 }
                   }
                   animate={{ opacity: 1, x: 0 }}
                   exit={
                     prefersReducedMotion
-                      ? { opacity: 0.9 }
-                      : { opacity: 0, x: direction > 0 ? -32 : 32 }
+                      ? { opacity: 0.96 }
+                      : { opacity: 0, x: direction > 0 ? -22 : 22 }
                   }
-                  transition={{ duration: prefersReducedMotion ? 0.05 : 0.28, ease: 'easeOut' }}
+                  transition={{ duration: prefersReducedMotion ? 0.05 : 0.22, ease: 'easeOut' }}
                   className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-10 grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-10 items-center"
                 >
                   <div className="md:col-span-4 flex justify-center md:justify-start">
@@ -194,7 +194,7 @@ export const VoicesCarouselSection: React.FC<VoicesCarouselSectionProps> = ({ vo
 
             {voices.length > 1 && (
               <div
-                className="flex items-center justify-center gap-2"
+                className="flex items-center justify-center gap-1"
                 role="tablist"
                 aria-label={t.home.voicesHeading}
               >
@@ -209,12 +209,16 @@ export const VoicesCarouselSection: React.FC<VoicesCarouselSectionProps> = ({ vo
                       setDirection(idx >= activeIdx ? 1 : -1);
                       setActiveIdx(idx);
                     }}
-                    className={`h-2.5 rounded-full transition-all ${
-                      idx === activeIdx
-                        ? 'w-7 bg-[#D71920]'
-                        : 'w-2.5 bg-[#14213D]/25 hover:bg-[#14213D]/55'
-                    }`}
-                  />
+                    className="p-1.5 flex items-center justify-center cursor-pointer"
+                  >
+                    <span
+                      className={`block h-2.5 rounded-full transition-all duration-200 ${
+                        idx === activeIdx
+                          ? 'w-7 bg-[#D71920]'
+                          : 'w-2.5 bg-[#14213D]/25 hover:bg-[#14213D]/55'
+                      }`}
+                    />
+                  </button>
                 ))}
               </div>
             )}

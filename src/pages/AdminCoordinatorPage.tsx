@@ -1620,7 +1620,7 @@ export const AdminCoordinatorPage: React.FC = () => {
           aria-modal="true"
           aria-labelledby="edit-entry-modal-title"
         >
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="bg-[#14213D] px-5 py-4 text-white flex items-center justify-between">
               <h3 id="edit-entry-modal-title" className="font-heading text-base font-bold">
                 Edit Service Hours Entry
@@ -1691,7 +1691,7 @@ export const AdminCoordinatorPage: React.FC = () => {
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md"
                 />
               </div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label htmlFor="edit-entry-date" className="block text-xs font-semibold text-[#14213D] mb-1">
                     Date
@@ -1773,7 +1773,7 @@ export const AdminCoordinatorPage: React.FC = () => {
           aria-modal="true"
           aria-labelledby="edit-vol-modal-title"
         >
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="bg-[#14213D] px-5 py-4 text-white flex items-center justify-between">
               <h3 id="edit-vol-modal-title" className="font-heading text-base font-bold">
                 Edit Volunteer ID &amp; Details
@@ -1953,7 +1953,7 @@ export const AdminCoordinatorPage: React.FC = () => {
           aria-modal="true"
           aria-labelledby="change-pwd-title"
         >
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-sm w-full max-h-[90vh] overflow-y-auto p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <h3 id="change-pwd-title" className="font-heading text-base font-bold text-[#14213D]">
                 Change Coordinator Password

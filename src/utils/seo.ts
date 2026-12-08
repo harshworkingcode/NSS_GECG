@@ -28,9 +28,7 @@ export const DEFAULT_OG_IMAGE_PATH = '/assets/aistudio/image_bccddb1c.png';
 
 export const NOINDEX_ROUTES: ReadonlySet<string> = new Set([
   '/admin',
-  '/admin/login',
-  '/admin/dashboard',
-  '/admin/forgot-password',
+  '/superadmin',
   '/my-hours',
   '/cart',
   '/checkout',
@@ -379,20 +377,12 @@ export function resolveRouteSeo(
   if (NOINDEX_ROUTES.has(normalizedPath)) {
     const restrictedTitles: Record<string, { title: string; description: string }> = {
       '/admin': {
-        title: 'Admin Dashboard — Staff Portal | NSS GEC Godda',
-        description: 'Restricted administrative console for authorized NSS GEC Godda Programme Officers and staff coordinators.',
+        title: 'Admin Portal — Coordinator Access | NSS GEC Godda',
+        description: 'Restricted coordinator portal for authorized NSS GEC Godda admins.',
       },
-      '/admin/dashboard': {
-        title: 'Admin Dashboard — Staff Portal | NSS GEC Godda',
-        description: 'Restricted administrative console for authorized NSS GEC Godda Programme Officers and staff coordinators.',
-      },
-      '/admin/login': {
-        title: 'Admin Sign In — Staff Access | NSS GEC Godda',
-        description: 'Authorized sign-in portal for NSS GEC Godda Super Admins, Administrators, and Programme Officers.',
-      },
-      '/admin/forgot-password': {
-        title: 'Reset Admin Password | NSS GEC Godda',
-        description: 'Password recovery page for authorized NSS GEC Godda administrators.',
+      '/superadmin': {
+        title: 'Superadmin Portal — Full Control | NSS GEC Godda',
+        description: 'Restricted Superadmin console for NSS Government Engineering College Godda.',
       },
       '/cart': {
         title: 'Shopping Cart — NSS Merchandise | NSS GEC Godda',
@@ -526,6 +516,7 @@ export function buildRobotsTxt(baseUrl: string): string {
     'User-agent: *',
     'Allow: /',
     'Disallow: /admin',
+    'Disallow: /superadmin',
     'Disallow: /my-hours',
     'Disallow: /api/',
     '',

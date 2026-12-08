@@ -40,6 +40,32 @@ import {
   isValidVolunteerLookupId,
   normalizeVolunteerIdInput,
 } from './src/utils/validation.ts';
+import {
+  authorizeRoleAccess,
+  hashSecretScrypt,
+  isSameOriginSafe,
+  isValidAdminId,
+  isValidEmail,
+  issuePortalToken,
+  normalizeAdminId,
+  normalizeEmail,
+  PORTAL_SESSION_COOKIE_NAME,
+  PORTAL_TOKEN_TTL_MS,
+  resolveSafeUploadFilename,
+  resolveSuperadminPolicy,
+  toPublicAdminSummary,
+  verifyPortalToken,
+  verifySecretScrypt,
+  verifySuperadminCredentials,
+  type AdminAccountRecord,
+  type PortalRole,
+} from './src/utils/rbacAuth.ts';
+import {
+  ALL_CMS_COLLECTIONS,
+  ALLOWED_SITE_CONTENT_KEYS,
+  createStoreManager,
+  PUBLIC_CMS_COLLECTIONS,
+} from './serverCmsStore.ts';
 import type {
   MerchandiseProduct,
   NssEvent,
@@ -138,88 +164,139 @@ function decodeFirestoreFields(fields?: Record<string, FirestoreRestValue>): Rec
   return out;
 }
 
+const ANALYTICS_DATA_DIR = path.resolve(__dirname, '.data');
+const storeMgr = createStoreManager(ANALYTICS_DATA_DIR);
+
 async function fetchPublicStoreSettings(): Promise<StoreSettings> {
-  if (!FIREBASE_PROJECT_ID) return DEFAULT_SERVER_STORE_SETTINGS;
-  try {
-    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/siteContent/storeSettings`;
-    const resp = await fetch(url);
-    if (!resp.ok) return DEFAULT_SERVER_STORE_SETTINGS;
-    const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
-    const decoded = decodeFirestoreFields(docJson.fields);
-    const data = (decoded.data && typeof decoded.data === 'object' ? decoded.data : {}) as Partial<StoreSettings>;
-    return {
-      ...DEFAULT_SERVER_STORE_SETTINGS,
-      ...data,
-    };
-  } catch {
-    return DEFAULT_SERVER_STORE_SETTINGS;
+  let merged = { ...DEFAULT_SERVER_STORE_SETTINGS };
+  if (FIREBASE_PROJECT_ID) {
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/siteContent/storeSettings`;
+      const resp = await fetch(url);
+      if (resp.ok) {
+        const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
+        const decoded = decodeFirestoreFields(docJson.fields);
+        const data = (decoded.data && typeof decoded.data === 'object' ? decoded.data : {}) as Partial<StoreSettings>;
+        merged = { ...merged, ...data };
+      }
+    } catch {
+      // Fall back to defaults + local override
+    }
   }
+  const serverOverride = storeMgr.cmsStore.siteContent.storeSettings;
+  if (serverOverride && typeof serverOverride === 'object') {
+    merged = { ...merged, ...(serverOverride as Partial<StoreSettings>) };
+  }
+  return merged;
+}
+
+function toMerchProductFromFields(id: string, fields: Record<string, unknown>): MerchandiseProduct {
+  return {
+    id,
+    slug: String(fields.slug || id),
+    name: String(fields.name || ''),
+    nameHi: typeof fields.nameHi === 'string' ? fields.nameHi : undefined,
+    category: String(fields.category || 'Apparel'),
+    description: String(fields.description || ''),
+    descriptionHi: typeof fields.descriptionHi === 'string' ? fields.descriptionHi : undefined,
+    images: Array.isArray(fields.images) ? fields.images.map(String) : [],
+    priceINR: Number(fields.priceINR || 0),
+    sizes: Array.isArray(fields.sizes) ? fields.sizes.map(String) : ['Free Size'],
+    colors: Array.isArray(fields.colors) ? fields.colors.map(String) : ['Official Navy'],
+    variantStock:
+      fields.variantStock && typeof fields.variantStock === 'object'
+        ? (fields.variantStock as Record<string, number>)
+        : undefined,
+    totalStock: Number(fields.totalStock || 0),
+    active: fields.active === true,
+    featured: Boolean(fields.featured),
+    allowCod: Boolean(fields.allowCod),
+    badgeText: typeof fields.badgeText === 'string' ? fields.badgeText : undefined,
+  };
 }
 
 async function fetchPublicActiveProducts(productIds: string[]): Promise<Map<string, MerchandiseProduct>> {
   const result = new Map<string, MerchandiseProduct>();
-  if (!FIREBASE_PROJECT_ID || productIds.length === 0) return result;
+  if (productIds.length === 0) return result;
   const uniqueIds = [...new Set(productIds.filter((id) => /^[a-zA-Z0-9_-]{1,80}$/.test(id)))].slice(0, 30);
-  await Promise.all(
-    uniqueIds.map(async (id) => {
-      try {
-        const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/merchandiseProducts/${encodeURIComponent(id)}`;
-        const resp = await fetch(url);
-        if (!resp.ok) return;
-        const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
-        const fields = decodeFirestoreFields(docJson.fields);
-        if (fields.active !== true) return;
-        result.set(id, {
-          id,
-          slug: String(fields.slug || id),
-          name: String(fields.name || ''),
-          nameHi: typeof fields.nameHi === 'string' ? fields.nameHi : undefined,
-          category: String(fields.category || 'Apparel'),
-          description: String(fields.description || ''),
-          descriptionHi: typeof fields.descriptionHi === 'string' ? fields.descriptionHi : undefined,
-          images: Array.isArray(fields.images) ? fields.images.map(String) : [],
-          priceINR: Number(fields.priceINR || 0),
-          sizes: Array.isArray(fields.sizes) ? fields.sizes.map(String) : ['Free Size'],
-          colors: Array.isArray(fields.colors) ? fields.colors.map(String) : ['Official Navy'],
-          variantStock:
-            fields.variantStock && typeof fields.variantStock === 'object'
-              ? (fields.variantStock as Record<string, number>)
-              : undefined,
-          totalStock: Number(fields.totalStock || 0),
-          active: true,
-          featured: Boolean(fields.featured),
-          allowCod: Boolean(fields.allowCod),
-          badgeText: typeof fields.badgeText === 'string' ? fields.badgeText : undefined,
-        });
-      } catch {
-        // Ignore individual lookup failure; validation will reject missing product
+  const deletedSet = new Set(storeMgr.cmsStore.deletedIds.merchandiseProducts || []);
+  const serverProducts = storeMgr.cmsStore.collections.merchandiseProducts || [];
+
+  if (FIREBASE_PROJECT_ID) {
+    await Promise.all(
+      uniqueIds.map(async (id) => {
+        if (deletedSet.has(id)) return;
+        try {
+          const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/merchandiseProducts/${encodeURIComponent(id)}`;
+          const resp = await fetch(url);
+          if (!resp.ok) return;
+          const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
+          const fields = decodeFirestoreFields(docJson.fields);
+          if (fields.active !== true) return;
+          result.set(id, toMerchProductFromFields(id, fields));
+        } catch {
+          // Ignore individual lookup failure
+        }
+      })
+    );
+  }
+
+  for (const id of uniqueIds) {
+    if (deletedSet.has(id)) {
+      result.delete(id);
+      continue;
+    }
+    const localProd = serverProducts.find((p) => p.id === id);
+    if (localProd) {
+      if (localProd.active === true) {
+        result.set(id, toMerchProductFromFields(id, localProd));
+      } else {
+        result.delete(id);
       }
-    })
-  );
+    }
+  }
+
   return result;
 }
 
 async function fetchPublicServiceHoursRules(): Promise<ServiceHoursRulesConfig> {
-  if (!FIREBASE_PROJECT_ID) return DEFAULT_SERVICE_HOURS_RULES;
-  try {
-    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/siteContent/serviceHoursRules`;
-    const resp = await fetch(url);
-    if (!resp.ok) return DEFAULT_SERVICE_HOURS_RULES;
-    const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
-    const decoded = decodeFirestoreFields(docJson.fields);
-    const data = (decoded.data && typeof decoded.data === 'object'
-      ? decoded.data
-      : {}) as Partial<ServiceHoursRulesConfig>;
-    return normalizeServiceHoursRules(data);
-  } catch {
-    return DEFAULT_SERVICE_HOURS_RULES;
+  let base: Partial<ServiceHoursRulesConfig> = {};
+  if (FIREBASE_PROJECT_ID) {
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/siteContent/serviceHoursRules`;
+      const resp = await fetch(url);
+      if (resp.ok) {
+        const docJson = (await resp.json()) as { fields?: Record<string, FirestoreRestValue> };
+        const decoded = decodeFirestoreFields(docJson.fields);
+        if (decoded.data && typeof decoded.data === 'object') {
+          base = decoded.data as Partial<ServiceHoursRulesConfig>;
+        }
+      }
+    } catch {
+      // Fallback to local store / defaults
+    }
   }
+  const serverRules = storeMgr.cmsStore.siteContent.serviceHoursRules;
+  if (serverRules && typeof serverRules === 'object') {
+    base = { ...base, ...(serverRules as Partial<ServiceHoursRulesConfig>) };
+  }
+  return normalizeServiceHoursRules(base);
 }
 
 async function fetchPublicEventBounds(
   eventId: string
 ): Promise<Pick<NssEvent, 'allocatedHours' | 'maxHours'> | null> {
-  if (!FIREBASE_PROJECT_ID || !/^[a-zA-Z0-9_-]{1,128}$/.test(eventId)) return null;
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(eventId)) return null;
+  const deletedSet = new Set(storeMgr.cmsStore.deletedIds.events || []);
+  if (deletedSet.has(eventId)) return null;
+  const serverEvent = (storeMgr.cmsStore.collections.events || []).find((e) => e.id === eventId);
+  if (serverEvent) {
+    return {
+      allocatedHours: serverEvent.allocatedHours !== undefined ? Number(serverEvent.allocatedHours) : undefined,
+      maxHours: serverEvent.maxHours !== undefined ? Number(serverEvent.maxHours) : undefined,
+    };
+  }
+  if (!FIREBASE_PROJECT_ID) return null;
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/events/${encodeURIComponent(eventId)}`;
     const resp = await fetch(url);
@@ -301,7 +378,6 @@ function resolveClientIp(req: express.Request): string {
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
-const ANALYTICS_DATA_DIR = path.resolve(__dirname, '.data');
 const ANALYTICS_FILE_PATH = path.join(ANALYTICS_DATA_DIR, 'visitor-analytics.json');
 const sessionLastTrackedMap = new Map<string, number>();
 
@@ -586,6 +662,151 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
   return out;
 }
 
+interface VerifiedPortalSession {
+  role: PortalRole;
+  subject: string;
+  displayName?: string;
+  adminRecordId?: string;
+  expiresAt: string;
+}
+
+function getSuperadminEnvCredentials(): { envEmail: string; envPassword: string } {
+  return {
+    envEmail: String(process.env.SUPERADMIN_EMAIL || '').trim(),
+    envPassword: String(process.env.SUPERADMIN_PASSWORD || '').trim(),
+  };
+}
+
+function getActiveSuperadminPolicy() {
+  const { envEmail, envPassword } = getSuperadminEnvCredentials();
+  return resolveSuperadminPolicy({
+    envEmail,
+    envPassword,
+    setupRecord: storeMgr.rbacConfig.superadminSetup,
+  });
+}
+
+function setPortalSessionCookie(req: express.Request, res: express.Response, token: string): void {
+  const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https');
+  const maxAgeSec = Math.floor(PORTAL_TOKEN_TTL_MS / 1000);
+  const cookieAttrs = isHttps
+    ? `${PORTAL_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`
+    : `${PORTAL_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax`;
+  res.setHeader('Set-Cookie', cookieAttrs);
+}
+
+function clearPortalSessionCookie(req: express.Request, res: express.Response): void {
+  const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https');
+  const cookieAttrs = isHttps
+    ? `${PORTAL_SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+    : `${PORTAL_SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
+  res.setHeader('Set-Cookie', cookieAttrs);
+}
+
+function extractPortalSession(req: express.Request): VerifiedPortalSession | null {
+  const bearer = extractBearerToken(req);
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies[PORTAL_SESSION_COOKIE_NAME] || null;
+  const candidateToken = bearer || cookieToken;
+  if (!candidateToken) return null;
+
+  const verified = verifyPortalToken({
+    token: candidateToken,
+    signingSecret: storeMgr.rbacConfig.tokenSigningSecret,
+  });
+  if (!verified.valid) return null;
+
+  const { role, sub, exp } = verified.payload;
+  if (role === 'superadmin') {
+    const policy = getActiveSuperadminPolicy();
+    if (!policy.configured || !policy.email || normalizeEmail(sub) !== policy.email) {
+      return null;
+    }
+    return {
+      role: 'superadmin',
+      subject: policy.email,
+      displayName: 'Superadmin',
+      expiresAt: new Date(exp).toISOString(),
+    };
+  }
+
+  if (role === 'admin') {
+    const acc = storeMgr.rbacConfig.adminAccounts.find(
+      (a) => a.id === sub || normalizeAdminId(a.adminId) === normalizeAdminId(sub)
+    );
+    if (!acc || acc.disabled) {
+      return null;
+    }
+    return {
+      role: 'admin',
+      subject: acc.adminId,
+      displayName: acc.displayName,
+      adminRecordId: acc.id,
+      expiresAt: new Date(exp).toISOString(),
+    };
+  }
+
+  return null;
+}
+
+function requirePortalRoles(
+  req: express.Request,
+  res: express.Response,
+  allowedRoles: readonly PortalRole[]
+): VerifiedPortalSession | null {
+  res.setHeader('Cache-Control', 'no-store');
+  if (
+    req.method !== 'GET' &&
+    req.method !== 'HEAD' &&
+    !isSameOriginSafe(req.headers.origin, req.headers.host)
+  ) {
+    res.status(403).json({ error: 'Cross-origin mutation blocked.' });
+    return null;
+  }
+
+  const session = extractPortalSession(req);
+  const decision = authorizeRoleAccess(session?.role ?? null, allowedRoles);
+  if (decision === 'unauthenticated') {
+    res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    return null;
+  }
+  if (decision === 'forbidden') {
+    res.status(403).json({
+      error: 'Access denied: Superadmin privileges are required for this action.',
+    });
+    return null;
+  }
+  return session;
+}
+
+function requireSuperadmin(req: express.Request, res: express.Response): VerifiedPortalSession | null {
+  return requirePortalRoles(req, res, ['superadmin']);
+}
+
+function requireAdminOrSuperadmin(
+  req: express.Request,
+  res: express.Response
+): VerifiedPortalSession | null {
+  return requirePortalRoles(req, res, ['admin', 'superadmin']);
+}
+
+function resolveRazorpayCredentials(): {
+  keyId: string;
+  keySecret: string;
+  source: 'env' | 'override' | 'none';
+} {
+  const envId = String(process.env.RAZORPAY_KEY_ID || '').trim();
+  const envSecret = String(process.env.RAZORPAY_KEY_SECRET || '').trim();
+  if (envId && envSecret) {
+    return { keyId: envId, keySecret: envSecret, source: 'env' };
+  }
+  const ov = storeMgr.cmsStore.razorpayOverride;
+  if (ov && ov.keyId.trim() && ov.keySecret.trim()) {
+    return { keyId: ov.keyId.trim(), keySecret: ov.keySecret.trim(), source: 'override' };
+  }
+  return { keyId: '', keySecret: '', source: 'none' };
+}
+
 async function resolveVerifiedStaffRole(
   uid: string,
   email: string,
@@ -638,14 +859,39 @@ async function startServer() {
     next();
   });
 
-  const smallJsonParser = express.json({ limit: '32kb' });
+  const smallJsonParser = express.json({ limit: '512kb' });
   const importJsonParser = express.json({ limit: '2mb' });
+  const uploadJsonParser = express.json({ limit: '15mb' });
   app.use((req, res, next) => {
-    if (req.path === '/api/coordinator/hours/import') {
+    if (req.path === '/api/admin/upload' || req.path === '/api/superadmin/upload') {
+      uploadJsonParser(req, res, next);
+      return;
+    }
+    if (
+      req.path === '/api/coordinator/hours/import' ||
+      req.path === '/api/admin/hours/import'
+    ) {
       importJsonParser(req, res, next);
       return;
     }
     smallJsonParser(req, res, next);
+  });
+
+  // Serve strictly validated uploaded media from .data/uploads/
+  app.get('/uploads/:filename', (req, res) => {
+    const rawName = String(req.params.filename || '').trim();
+    if (!/^nss_[0-9]+_[a-f0-9]+\.(jpg|png|webp|pdf)$/i.test(rawName)) {
+      res.status(404).end();
+      return;
+    }
+    const safePath = path.join(storeMgr.uploadsDir, path.basename(rawName));
+    if (!fs.existsSync(safePath)) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.sendFile(safePath);
   });
 
   app.get('/api/health', (_req, res) => {
@@ -752,6 +998,33 @@ async function startServer() {
 
   app.get('/api/analytics/admin-details', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const portalSession = extractPortalSession(req);
+    if (portalSession) {
+      if (portalSession.role !== 'superadmin') {
+        res.status(403).json({ error: 'Superadmin privileges required for analytics details.' });
+        return;
+      }
+      const summary = buildVisitorAnalyticsSummary(visitorAnalyticsState);
+      res.json({
+        totalVisits: summary.totalVisits,
+        uniqueVisitors: summary.uniqueVisitors,
+        todayVisits: summary.todayVisits,
+        todayUniqueVisitors: summary.todayUniqueVisitors,
+        last7DaysVisits: summary.last7DaysVisits,
+        lastVisitAt: summary.lastVisitAt,
+        role: 'super_admin',
+        dailySeries: summary.dailySeries,
+        metricDefinitions: {
+          totalVisits:
+            'Total deduplicated homepage sessions across all time (30-minute cooldown per session cookie prevents page-refresh inflation).',
+          uniqueVisitors:
+            'Distinct browser visitor sessions identified by privacy-safe HttpOnly token without storing raw IP addresses.',
+          deduplicationWindowMinutes: 30,
+        },
+      });
+      return;
+    }
+
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({ error: 'Authentication required to inspect analytics.' });
@@ -791,7 +1064,7 @@ async function startServer() {
         },
       });
     } catch {
-      res.status(401).json({ error: 'Invalid or expired Firebase authentication token.' });
+      res.status(401).json({ error: 'Invalid or expired authentication token.' });
     }
   });
 
@@ -968,10 +1241,9 @@ async function startServer() {
 
   // Official Merchandise Store Gateway & Server-Authoritative Pricing Validation
   app.get('/api/merchandise/gateway-status', (_req, res) => {
-    const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    const { keyId, source } = resolveRazorpayCredentials();
     res.json({
-      razorpayConfigured: Boolean(keyId && keySecret),
+      razorpayConfigured: source !== 'none',
       keyId: keyId || null,
     });
   });
@@ -1033,8 +1305,7 @@ async function startServer() {
   });
 
   app.post('/api/merchandise/razorpay/create-order', async (req, res) => {
-    const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    const { keyId, keySecret } = resolveRazorpayCredentials();
     if (!keyId || !keySecret) {
       res.status(503).json({
         error: 'Live Razorpay gateway credentials are not configured on the server.',
@@ -1123,7 +1394,7 @@ async function startServer() {
   });
 
   app.post('/api/merchandise/razorpay/verify', (req, res) => {
-    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    const { keySecret } = resolveRazorpayCredentials();
     if (!keySecret) {
       res.status(503).json({ verified: false, error: 'Razorpay secret is not configured.' });
       return;
@@ -1157,59 +1428,48 @@ async function startServer() {
   });
 
   // ============================================================================
-  // NSS COORDINATOR /admin PASSWORD GATE & HOURS MANAGEMENT API
+  // RBAC PORTAL AUTHENTICATION (/api/auth/*, /api/admin/auth/*, /api/superadmin/auth/*)
   // ============================================================================
 
-  app.get('/api/coordinator/auth/status', (_req, res) => {
+  app.get('/api/auth/session', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json(getCoordinatorPasscodePolicy());
-  });
-
-  app.post('/api/coordinator/auth/setup', async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const clientIp = resolveClientIp(req);
-    const rateDecision = limiter.checkAndRecord(`coord_setup:${clientIp}`, 10, 15 * 60 * 1000);
-    if (!rateDecision.allowed) {
-      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
-      res.status(429).json({
-        error: `Too many setup attempts. Wait ${rateDecision.retryAfterSeconds} seconds.`,
-      });
+    const session = extractPortalSession(req);
+    if (!session) {
+      res.json({ authenticated: false });
       return;
     }
-
-    const policy = getCoordinatorPasscodePolicy();
-    if (policy.configured) {
-      res.status(409).json({
-        error: 'Coordinator password is already configured. Please unlock using the existing password.',
-      });
-      return;
-    }
-
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as { password?: unknown };
-    const password = typeof body.password === 'string' ? body.password : '';
-    if (password.length < 8 || password.length > 128) {
-      res.status(400).json({ error: 'Choose a coordinator password between 8 and 128 characters.' });
-      return;
-    }
-
-    const { salt, hash } = hashCoordinatorPasscode(password);
-    coordinatorAuthState.passcodeSalt = salt;
-    coordinatorAuthState.passcodeHash = hash;
-    coordinatorAuthState.updatedAt = new Date().toISOString();
-    await persistCoordinatorAuth();
-
-    const session = issueCoordinatorSessionToken();
     res.json({
       authenticated: true,
-      ...session,
-      ...getCoordinatorPasscodePolicy(),
+      role: session.role,
+      subject: session.subject,
+      displayName: session.displayName || session.subject,
+      expiresAt: session.expiresAt,
     });
   });
 
-  app.post('/api/coordinator/auth/login', (req, res) => {
+  app.post('/api/auth/logout', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    clearPortalSessionCookie(req, res);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/auth/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const activeCount = storeMgr.rbacConfig.adminAccounts.filter((a) => !a.disabled).length;
+    res.json({
+      hasActiveAdmins: activeCount > 0,
+      activeAdminCount: activeCount,
+    });
+  });
+
+  app.post('/api/admin/auth/login', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginSafe(req.headers.origin, req.headers.host)) {
+      res.status(403).json({ error: 'Cross-origin request blocked.' });
+      return;
+    }
     const clientIp = resolveClientIp(req);
-    const rateDecision = limiter.checkAndRecord(`coord_login:${clientIp}`, 10, 15 * 60 * 1000);
+    const rateDecision = limiter.checkAndRecord(`admin_portal_login:${clientIp}`, 10, 15 * 60 * 1000);
     if (!rateDecision.allowed) {
       res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
       res.status(429).json({
@@ -1218,79 +1478,652 @@ async function startServer() {
       return;
     }
 
-    const policy = getCoordinatorPasscodePolicy();
-    if (!policy.configured) {
-      res.status(409).json({
-        error: 'Coordinator password has not been set up yet. Complete first-time password setup.',
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      adminId?: unknown;
+      passcode?: unknown;
+    };
+    const adminId = normalizeAdminId(String(body.adminId || ''));
+    const passcode = typeof body.passcode === 'string' ? body.passcode : '';
+
+    if (!adminId || !isValidAdminId(adminId) || !passcode) {
+      res.status(401).json({ error: 'Invalid Admin ID or Admin Passcode.' });
+      return;
+    }
+
+    const account = storeMgr.rbacConfig.adminAccounts.find(
+      (a) => normalizeAdminId(a.adminId) === adminId
+    );
+    if (!account || account.disabled) {
+      res.status(401).json({ error: 'Invalid Admin ID, account disabled, or wrong passcode.' });
+      return;
+    }
+
+    const valid = verifySecretScrypt(passcode, account.passcodeSalt, account.passcodeHash);
+    if (!valid) {
+      res.status(401).json({ error: 'Invalid Admin ID or Admin Passcode.' });
+      return;
+    }
+
+    account.lastLoginAt = new Date().toISOString();
+    await storeMgr.persistRbac();
+
+    const issued = issuePortalToken({
+      role: 'admin',
+      subject: account.id,
+      signingSecret: storeMgr.rbacConfig.tokenSigningSecret,
+    });
+    setPortalSessionCookie(req, res, issued.token);
+
+    res.json({
+      authenticated: true,
+      role: 'admin',
+      subject: account.adminId,
+      displayName: account.displayName,
+      token: issued.token,
+      expiresAt: issued.expiresAt,
+    });
+  });
+
+  app.get('/api/superadmin/auth/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const policy = getActiveSuperadminPolicy();
+    res.json({
+      configured: policy.configured,
+      source: policy.source,
+    });
+  });
+
+  app.post('/api/superadmin/auth/setup', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginSafe(req.headers.origin, req.headers.host)) {
+      res.status(403).json({ error: 'Cross-origin request blocked.' });
+      return;
+    }
+    const clientIp = resolveClientIp(req);
+    const rateDecision = limiter.checkAndRecord(`superadmin_setup:${clientIp}`, 10, 15 * 60 * 1000);
+    if (!rateDecision.allowed) {
+      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+      res.status(429).json({
+        error: `Too many setup attempts. Wait ${rateDecision.retryAfterSeconds} seconds.`,
       });
       return;
     }
 
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as { password?: unknown };
-    const password = typeof body.password === 'string' ? body.password : '';
-    if (!password || !verifyCoordinatorPasscode(password)) {
-      res.status(401).json({ error: 'Incorrect coordinator password.' });
-      return;
-    }
-
-    const session = issueCoordinatorSessionToken();
-    res.json({
-      authenticated: true,
-      ...session,
-      ...policy,
-    });
-  });
-
-  app.post('/api/coordinator/auth/change-password', async (req, res) => {
-    if (!requireCoordinatorAuth(req, res)) return;
-    const policy = getCoordinatorPasscodePolicy();
-    if (policy.source === 'env') {
-      res.status(400).json({
-        error: 'Coordinator password is managed via server environment configuration (NSS_COORDINATOR_PASSCODE).',
+    const policy = getActiveSuperadminPolicy();
+    if (policy.configured) {
+      res.status(409).json({
+        error: 'Superadmin credentials are already configured and locked. Please sign in.',
       });
       return;
     }
 
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
-      currentPassword?: unknown;
-      newPassword?: unknown;
+      email?: unknown;
+      password?: unknown;
     };
-    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
-    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const email = normalizeEmail(String(body.email || ''));
+    const password = typeof body.password === 'string' ? body.password : '';
 
-    if (!verifyCoordinatorPasscode(currentPassword)) {
-      res.status(401).json({ error: 'Current coordinator password is incorrect.' });
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Enter a valid Superadmin email address.' });
       return;
     }
-    if (newPassword.length < 8 || newPassword.length > 128) {
-      res.status(400).json({ error: 'New coordinator password must be between 8 and 128 characters.' });
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ error: 'Superadmin password must be between 8 and 128 characters.' });
       return;
     }
 
-    const { salt, hash } = hashCoordinatorPasscode(newPassword);
-    coordinatorAuthState.passcodeSalt = salt;
-    coordinatorAuthState.passcodeHash = hash;
-    coordinatorAuthState.updatedAt = new Date().toISOString();
-    await persistCoordinatorAuth();
+    const { salt, hash } = hashSecretScrypt(password);
+    const nowIso = new Date().toISOString();
+    storeMgr.rbacConfig.superadminSetup = {
+      email,
+      passwordSalt: salt,
+      passwordHash: hash,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    await storeMgr.persistRbac();
 
-    const session = issueCoordinatorSessionToken();
+    const issued = issuePortalToken({
+      role: 'superadmin',
+      subject: email,
+      signingSecret: storeMgr.rbacConfig.tokenSigningSecret,
+    });
+    setPortalSessionCookie(req, res, issued.token);
+
     res.json({
-      ok: true,
-      ...session,
+      authenticated: true,
+      role: 'superadmin',
+      subject: email,
+      displayName: 'Superadmin',
+      token: issued.token,
+      expiresAt: issued.expiresAt,
+      source: 'setup',
     });
   });
 
-  app.get('/api/coordinator/hours', (req, res) => {
-    if (!requireCoordinatorAuth(req, res)) return;
+  app.post('/api/superadmin/auth/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!isSameOriginSafe(req.headers.origin, req.headers.host)) {
+      res.status(403).json({ error: 'Cross-origin request blocked.' });
+      return;
+    }
+    const clientIp = resolveClientIp(req);
+    const rateDecision = limiter.checkAndRecord(`superadmin_login:${clientIp}`, 10, 15 * 60 * 1000);
+    if (!rateDecision.allowed) {
+      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+      res.status(429).json({
+        error: `Too many login attempts. Wait ${rateDecision.retryAfterSeconds} seconds before trying again.`,
+      });
+      return;
+    }
+
+    const policy = getActiveSuperadminPolicy();
+    if (!policy.configured || !policy.email) {
+      res.status(409).json({
+        error: 'Superadmin account is not set up yet. Complete initial setup first.',
+      });
+      return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      email?: unknown;
+      password?: unknown;
+    };
+    const email = typeof body.email === 'string' ? body.email : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const { envEmail, envPassword } = getSuperadminEnvCredentials();
+
+    const ok = verifySuperadminCredentials({
+      email,
+      password,
+      envEmail,
+      envPassword,
+      setupRecord: storeMgr.rbacConfig.superadminSetup,
+    });
+    if (!ok) {
+      res.status(401).json({ error: 'Invalid Superadmin email or password.' });
+      return;
+    }
+
+    const issued = issuePortalToken({
+      role: 'superadmin',
+      subject: policy.email,
+      signingSecret: storeMgr.rbacConfig.tokenSigningSecret,
+    });
+    setPortalSessionCookie(req, res, issued.token);
+
+    res.json({
+      authenticated: true,
+      role: 'superadmin',
+      subject: policy.email,
+      displayName: 'Superadmin',
+      token: issued.token,
+      expiresAt: issued.expiresAt,
+      source: policy.source,
+    });
+  });
+
+  // ============================================================================
+  // SUPERADMIN-ONLY ENDPOINTS (/api/superadmin/*) — STRICTLY BLOCKED FOR ADMIN ROLE (403)
+  // ============================================================================
+
+  app.get('/api/superadmin/admins', (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    res.json({
+      accounts: storeMgr.rbacConfig.adminAccounts.map(toPublicAdminSummary),
+    });
+  });
+
+  app.post('/api/superadmin/admins', async (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      adminId?: unknown;
+      displayName?: unknown;
+      passcode?: unknown;
+    };
+    const adminId = normalizeAdminId(String(body.adminId || ''));
+    const displayName = String(body.displayName || '').trim().slice(0, 80);
+    const passcode = typeof body.passcode === 'string' ? body.passcode : '';
+
+    if (!isValidAdminId(adminId)) {
+      res.status(400).json({
+        error: 'Admin ID must be 3–40 characters using letters, numbers, hyphens, or underscores.',
+      });
+      return;
+    }
+    if (displayName.length < 2) {
+      res.status(400).json({ error: 'Display name must be at least 2 characters.' });
+      return;
+    }
+    if (passcode.length < 6 || passcode.length > 128) {
+      res.status(400).json({ error: 'Admin Passcode must be between 6 and 128 characters.' });
+      return;
+    }
+    if (
+      storeMgr.rbacConfig.adminAccounts.some(
+        (a) => normalizeAdminId(a.adminId) === adminId
+      )
+    ) {
+      res.status(409).json({ error: `Admin ID "${adminId}" already exists.` });
+      return;
+    }
+
+    const { salt, hash } = hashSecretScrypt(passcode);
+    const nowIso = new Date().toISOString();
+    const record: AdminAccountRecord = {
+      id: `adm_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
+      adminId,
+      displayName,
+      passcodeSalt: salt,
+      passcodeHash: hash,
+      disabled: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      lastLoginAt: null,
+    };
+    storeMgr.rbacConfig.adminAccounts.unshift(record);
+    await storeMgr.persistRbac();
+
+    res.status(201).json({
+      account: toPublicAdminSummary(record),
+    });
+  });
+
+  app.put('/api/superadmin/admins/:id', async (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const id = String(req.params.id || '').trim();
+    const idx = storeMgr.rbacConfig.adminAccounts.findIndex((a) => a.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Admin account not found.' });
+      return;
+    }
+
+    const existing = storeMgr.rbacConfig.adminAccounts[idx];
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      adminId?: unknown;
+      displayName?: unknown;
+      passcode?: unknown;
+      disabled?: unknown;
+    };
+
+    let nextAdminId = existing.adminId;
+    if (body.adminId !== undefined) {
+      const candidateId = normalizeAdminId(String(body.adminId || ''));
+      if (!isValidAdminId(candidateId)) {
+        res.status(400).json({ error: 'Invalid Admin ID format.' });
+        return;
+      }
+      if (
+        storeMgr.rbacConfig.adminAccounts.some(
+          (a) => a.id !== id && normalizeAdminId(a.adminId) === candidateId
+        )
+      ) {
+        res.status(409).json({ error: `Admin ID "${candidateId}" already exists.` });
+        return;
+      }
+      nextAdminId = candidateId;
+    }
+
+    let nextDisplayName = existing.displayName;
+    if (body.displayName !== undefined) {
+      const candidateName = String(body.displayName || '').trim().slice(0, 80);
+      if (candidateName.length < 2) {
+        res.status(400).json({ error: 'Display name must be at least 2 characters.' });
+        return;
+      }
+      nextDisplayName = candidateName;
+    }
+
+    let nextSalt = existing.passcodeSalt;
+    let nextHash = existing.passcodeHash;
+    if (typeof body.passcode === 'string' && body.passcode.length > 0) {
+      if (body.passcode.length < 6 || body.passcode.length > 128) {
+        res.status(400).json({ error: 'Admin Passcode must be between 6 and 128 characters.' });
+        return;
+      }
+      const hashed = hashSecretScrypt(body.passcode);
+      nextSalt = hashed.salt;
+      nextHash = hashed.hash;
+    }
+
+    const nextDisabled =
+      typeof body.disabled === 'boolean' ? body.disabled : existing.disabled;
+
+    const updated: AdminAccountRecord = {
+      ...existing,
+      adminId: nextAdminId,
+      displayName: nextDisplayName,
+      passcodeSalt: nextSalt,
+      passcodeHash: nextHash,
+      disabled: nextDisabled,
+      updatedAt: new Date().toISOString(),
+    };
+    storeMgr.rbacConfig.adminAccounts[idx] = updated;
+    await storeMgr.persistRbac();
+
+    res.json({
+      account: toPublicAdminSummary(updated),
+    });
+  });
+
+  app.delete('/api/superadmin/admins/:id', async (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const id = String(req.params.id || '').trim();
+    const before = storeMgr.rbacConfig.adminAccounts.length;
+    storeMgr.rbacConfig.adminAccounts = storeMgr.rbacConfig.adminAccounts.filter(
+      (a) => a.id !== id
+    );
+    if (storeMgr.rbacConfig.adminAccounts.length === before) {
+      res.status(404).json({ error: 'Admin account not found.' });
+      return;
+    }
+    await storeMgr.persistRbac();
+    res.json({ deletedId: id });
+  });
+
+  app.get('/api/superadmin/cms/overview', (req, res) => {
+    const session = requireSuperadmin(req, res);
+    if (!session) return;
+    const policy = getActiveSuperadminPolicy();
+    const gw = resolveRazorpayCredentials();
+    res.json({
+      siteContent: storeMgr.cmsStore.siteContent,
+      collections: storeMgr.cmsStore.collections,
+      deletedIds: storeMgr.cmsStore.deletedIds,
+      superadmin: {
+        email: policy.email,
+        source: policy.source,
+      },
+      gateway: {
+        razorpayConfigured: gw.source !== 'none',
+        keyId: gw.keyId || '',
+        source: gw.source,
+      },
+      analytics: buildVisitorAnalyticsSummary(visitorAnalyticsState),
+      updatedAt: storeMgr.cmsStore.updatedAt,
+    });
+  });
+
+  app.put('/api/superadmin/cms/site-content/:docKey', async (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const docKey = String(req.params.docKey || '').trim();
+    if (!ALLOWED_SITE_CONTENT_KEYS.has(docKey)) {
+      res.status(400).json({ error: 'Invalid site content key.' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      data?: Record<string, unknown>;
+    };
+    if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data)) {
+      res.status(400).json({ error: 'Expected object payload under "data".' });
+      return;
+    }
+    storeMgr.cmsStore.siteContent[docKey] = body.data;
+    await storeMgr.persistCms();
+    res.json({ docKey, data: body.data, updatedAt: storeMgr.cmsStore.updatedAt });
+  });
+
+  app.post('/api/superadmin/cms/:collection', async (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const collectionName = String(req.params.collection || '').trim();
+    if (!ALL_CMS_COLLECTIONS.has(collectionName)) {
+      res.status(400).json({ error: 'Unsupported CMS collection.' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const explicitId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : null;
+    const item = storeMgr.upsertCollectionItem(collectionName, explicitId, body);
+    await storeMgr.persistCms();
+    res.json({ item, items: storeMgr.cmsStore.collections[collectionName] });
+  });
+
+  app.put('/api/superadmin/cms/:collection/:id', async (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const collectionName = String(req.params.collection || '').trim();
+    const id = String(req.params.id || '').trim();
+    if (!ALL_CMS_COLLECTIONS.has(collectionName) || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid collection or record ID.' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const item = storeMgr.upsertCollectionItem(collectionName, id, body);
+    await storeMgr.persistCms();
+    res.json({ item, items: storeMgr.cmsStore.collections[collectionName] });
+  });
+
+  app.delete('/api/superadmin/cms/:collection/:id', async (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const collectionName = String(req.params.collection || '').trim();
+    const id = String(req.params.id || '').trim();
+    if (!ALL_CMS_COLLECTIONS.has(collectionName) || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid collection or record ID.' });
+      return;
+    }
+    storeMgr.deleteCollectionItem(collectionName, id);
+    await storeMgr.persistCms();
+    res.json({ deletedId: id, items: storeMgr.cmsStore.collections[collectionName] });
+  });
+
+  app.get('/api/superadmin/razorpay', (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const gw = resolveRazorpayCredentials();
+    res.json({
+      razorpayConfigured: gw.source !== 'none',
+      keyId: gw.keyId || '',
+      source: gw.source,
+    });
+  });
+
+  app.put('/api/superadmin/razorpay', async (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      clearOverride?: boolean;
+      keyId?: string;
+      keySecret?: string;
+    };
+    if (body.clearOverride) {
+      storeMgr.cmsStore.razorpayOverride = null;
+      await storeMgr.persistCms();
+      const gw = resolveRazorpayCredentials();
+      res.json({ razorpayConfigured: gw.source !== 'none', keyId: gw.keyId || '', source: gw.source });
+      return;
+    }
+    const keyId = String(body.keyId || '').trim();
+    const keySecret = String(body.keySecret || '').trim();
+    if (!keyId || !keySecret) {
+      res.status(400).json({ error: 'Both Razorpay Key ID and Key Secret are required.' });
+      return;
+    }
+    storeMgr.cmsStore.razorpayOverride = {
+      keyId,
+      keySecret,
+      updatedAt: new Date().toISOString(),
+    };
+    await storeMgr.persistCms();
+    const gw = resolveRazorpayCredentials();
+    res.json({
+      razorpayConfigured: gw.source !== 'none',
+      keyId: gw.keyId || '',
+      source: gw.source,
+    });
+  });
+
+  app.post('/api/superadmin/upload', async (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      mimeType?: string;
+      dataBase64?: string;
+    };
+    const filename = resolveSafeUploadFilename(String(body.mimeType || ''));
+    if (!filename) {
+      res.status(400).json({ error: 'Unsupported media file type.' });
+      return;
+    }
+    const buf = Buffer.from(String(body.dataBase64 || ''), 'base64');
+    const maxBytes = body.mimeType === 'application/pdf' ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (!buf.length || buf.length > maxBytes) {
+      res.status(400).json({ error: 'Uploaded file is empty or exceeds allowed size limit.' });
+      return;
+    }
+    const url = await storeMgr.saveUploadedFile(filename, buf);
+    res.json({ url });
+  });
+
+  // ============================================================================
+  // RESTRICTED ADMIN ENDPOINTS (/api/admin/* — Hours, Gallery, Routine Activities/Events ONLY)
+  // ============================================================================
+
+  app.post('/api/admin/upload', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      mimeType?: string;
+      dataBase64?: string;
+    };
+    const mimeType = String(body.mimeType || '');
+    const filename = resolveSafeUploadFilename(mimeType);
+    if (!filename) {
+      res.status(400).json({ error: 'Unsupported file type. Upload JPG, PNG, WebP, or PDF.' });
+      return;
+    }
+    const buf = Buffer.from(String(body.dataBase64 || ''), 'base64');
+    const maxBytes = mimeType === 'application/pdf' ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (!buf.length || buf.length > maxBytes) {
+      res.status(400).json({ error: 'Uploaded file is empty or exceeds allowed size limit.' });
+      return;
+    }
+    const url = await storeMgr.saveUploadedFile(filename, buf);
+    res.json({ url });
+  });
+
+  app.get('/api/admin/gallery', (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    res.json({
+      albums: storeMgr.cmsStore.collections.galleryAlbums || [],
+      items: storeMgr.cmsStore.collections.galleryItems || [],
+      deletedAlbumIds: storeMgr.cmsStore.deletedIds.galleryAlbums || [],
+      deletedItemIds: storeMgr.cmsStore.deletedIds.galleryItems || [],
+    });
+  });
+
+  app.post('/api/admin/gallery/albums', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const album = storeMgr.upsertCollectionItem('galleryAlbums', null, body);
+    await storeMgr.persistCms();
+    res.json({ album, albums: storeMgr.cmsStore.collections.galleryAlbums });
+  });
+
+  app.put('/api/admin/gallery/albums/:id', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const id = String(req.params.id || '').trim();
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const album = storeMgr.upsertCollectionItem('galleryAlbums', id, body);
+    await storeMgr.persistCms();
+    res.json({ album, albums: storeMgr.cmsStore.collections.galleryAlbums });
+  });
+
+  app.delete('/api/admin/gallery/albums/:id', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const id = String(req.params.id || '').trim();
+    storeMgr.deleteCollectionItem('galleryAlbums', id);
+    await storeMgr.persistCms();
+    res.json({ deletedId: id, albums: storeMgr.cmsStore.collections.galleryAlbums });
+  });
+
+  app.post('/api/admin/gallery/items', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const item = storeMgr.upsertCollectionItem('galleryItems', null, body);
+    await storeMgr.persistCms();
+    res.json({ item, items: storeMgr.cmsStore.collections.galleryItems });
+  });
+
+  app.delete('/api/admin/gallery/items/:id', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const id = String(req.params.id || '').trim();
+    storeMgr.deleteCollectionItem('galleryItems', id);
+    await storeMgr.persistCms();
+    res.json({ deletedId: id, items: storeMgr.cmsStore.collections.galleryItems });
+  });
+
+  app.get('/api/admin/activities', (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    res.json({
+      activities: storeMgr.cmsStore.collections.activities || [],
+      events: storeMgr.cmsStore.collections.events || [],
+      deletedActivityIds: storeMgr.cmsStore.deletedIds.activities || [],
+      deletedEventIds: storeMgr.cmsStore.deletedIds.events || [],
+    });
+  });
+
+  app.post('/api/admin/activities', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const activity = storeMgr.upsertCollectionItem('activities', null, body);
+    await storeMgr.persistCms();
+    res.json({ activity, activities: storeMgr.cmsStore.collections.activities });
+  });
+
+  app.put('/api/admin/activities/:id', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const id = String(req.params.id || '').trim();
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const activity = storeMgr.upsertCollectionItem('activities', id, body);
+    await storeMgr.persistCms();
+    res.json({ activity, activities: storeMgr.cmsStore.collections.activities });
+  });
+
+  app.delete('/api/admin/activities/:id', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const id = String(req.params.id || '').trim();
+    storeMgr.deleteCollectionItem('activities', id);
+    await storeMgr.persistCms();
+    res.json({ deletedId: id, activities: storeMgr.cmsStore.collections.activities });
+  });
+
+  app.post('/api/admin/events', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const event = storeMgr.upsertCollectionItem('events', null, body);
+    await storeMgr.persistCms();
+    res.json({ event, events: storeMgr.cmsStore.collections.events });
+  });
+
+  app.put('/api/admin/events/:id', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const id = String(req.params.id || '').trim();
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const event = storeMgr.upsertCollectionItem('events', id, body);
+    await storeMgr.persistCms();
+    res.json({ event, events: storeMgr.cmsStore.collections.events });
+  });
+
+  app.delete('/api/admin/events/:id', async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
+    const id = String(req.params.id || '').trim();
+    storeMgr.deleteCollectionItem('events', id);
+    await storeMgr.persistCms();
+    res.json({ deletedId: id, events: storeMgr.cmsStore.collections.events });
+  });
+
+  // ============================================================================
+  // VOLUNTEER HOURS CRUD (/api/admin/hours/* & /api/coordinator/hours/*)
+  // ============================================================================
+
+  const handleGetHours: express.RequestHandler = (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
     res.json({
       entries: coordinatorHoursStore.entries,
       volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
       updatedAt: coordinatorHoursStore.updatedAt || null,
     });
-  });
+  };
+  app.get('/api/admin/hours', handleGetHours);
+  app.get('/api/coordinator/hours', handleGetHours);
 
-  app.post('/api/coordinator/hours/import', async (req, res) => {
-    if (!requireCoordinatorAuth(req, res)) return;
+  const handleImportHours: express.RequestHandler = async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       rows?: unknown[];
       mode?: 'merge' | 'replace';
@@ -1373,10 +2206,12 @@ async function startServer() {
       volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
       updatedAt: nowIso,
     });
-  });
+  };
+  app.post('/api/admin/hours/import', handleImportHours);
+  app.post('/api/coordinator/hours/import', handleImportHours);
 
-  app.post('/api/coordinator/hours/entry', async (req, res) => {
-    if (!requireCoordinatorAuth(req, res)) return;
+  const handleAddHoursEntry: express.RequestHandler = async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
     const check = validateCoordinatorRowInput(
       (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
     );
@@ -1402,10 +2237,12 @@ async function startServer() {
       volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
       updatedAt: nowIso,
     });
-  });
+  };
+  app.post('/api/admin/hours/entry', handleAddHoursEntry);
+  app.post('/api/coordinator/hours/entry', handleAddHoursEntry);
 
-  app.put('/api/coordinator/hours/entry/:id', async (req, res) => {
-    if (!requireCoordinatorAuth(req, res)) return;
+  const handleUpdateHoursEntry: express.RequestHandler = async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
     const entryId = String(req.params.id || '').trim();
     const idx = coordinatorHoursStore.entries.findIndex((e) => e.id === entryId);
     if (idx === -1) {
@@ -1437,10 +2274,12 @@ async function startServer() {
       volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
       updatedAt: nowIso,
     });
-  });
+  };
+  app.put('/api/admin/hours/entry/:id', handleUpdateHoursEntry);
+  app.put('/api/coordinator/hours/entry/:id', handleUpdateHoursEntry);
 
-  app.delete('/api/coordinator/hours/entry/:id', async (req, res) => {
-    if (!requireCoordinatorAuth(req, res)) return;
+  const handleDeleteHoursEntry: express.RequestHandler = async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
     const entryId = String(req.params.id || '').trim();
     const beforeLen = coordinatorHoursStore.entries.length;
     coordinatorHoursStore.entries = coordinatorHoursStore.entries.filter((e) => e.id !== entryId);
@@ -1459,10 +2298,12 @@ async function startServer() {
       volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
       updatedAt: nowIso,
     });
-  });
+  };
+  app.delete('/api/admin/hours/entry/:id', handleDeleteHoursEntry);
+  app.delete('/api/coordinator/hours/entry/:id', handleDeleteHoursEntry);
 
-  app.put('/api/coordinator/hours/volunteer/:volunteerId', async (req, res) => {
-    if (!requireCoordinatorAuth(req, res)) return;
+  const handleUpdateHoursVolunteer: express.RequestHandler = async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
     const targetVid = normalizeVolunteerIdInput(req.params.volunteerId || '');
     if (!targetVid || !isValidVolunteerLookupId(targetVid)) {
       res.status(400).json({ error: 'Invalid Volunteer ID.' });
@@ -1506,7 +2347,7 @@ async function startServer() {
     });
 
     if (touched === 0) {
-      res.status(404).json({ error: 'Volunteer ID not found in coordinator ledger.' });
+      res.status(404).json({ error: 'Volunteer ID not found in ledger.' });
       return;
     }
 
@@ -1519,10 +2360,12 @@ async function startServer() {
       volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
       updatedAt: nowIso,
     });
-  });
+  };
+  app.put('/api/admin/hours/volunteer/:volunteerId', handleUpdateHoursVolunteer);
+  app.put('/api/coordinator/hours/volunteer/:volunteerId', handleUpdateHoursVolunteer);
 
-  app.delete('/api/coordinator/hours/volunteer/:volunteerId', async (req, res) => {
-    if (!requireCoordinatorAuth(req, res)) return;
+  const handleDeleteHoursVolunteer: express.RequestHandler = async (req, res) => {
+    if (!requireAdminOrSuperadmin(req, res)) return;
     const targetVid = normalizeVolunteerIdInput(req.params.volunteerId || '');
     if (!targetVid || !isValidVolunteerLookupId(targetVid)) {
       res.status(400).json({ error: 'Invalid Volunteer ID.' });
@@ -1548,6 +2391,71 @@ async function startServer() {
       volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
       updatedAt: nowIso,
     });
+  };
+  app.delete('/api/admin/hours/volunteer/:volunteerId', handleDeleteHoursVolunteer);
+  app.delete('/api/coordinator/hours/volunteer/:volunteerId', handleDeleteHoursVolunteer);
+
+  // ============================================================================
+  // PUBLIC CMS READ ENDPOINTS (Safe non-PII merged layer for frontend pages)
+  // ============================================================================
+
+  app.get('/api/public/cms/site-content/:docKey', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const docKey = String(req.params.docKey || '').trim();
+    if (!ALLOWED_SITE_CONTENT_KEYS.has(docKey)) {
+      res.status(404).json({ error: 'Not found.' });
+      return;
+    }
+    res.json({ data: storeMgr.cmsStore.siteContent[docKey] || null });
+  });
+
+  app.get('/api/public/cms/collection/:collectionName', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const col = String(req.params.collectionName || '').trim();
+    if (!PUBLIC_CMS_COLLECTIONS.has(col)) {
+      res.status(404).json({ error: 'Collection not found or non-public.' });
+      return;
+    }
+    const rawItems = storeMgr.cmsStore.collections[col] || [];
+    // Never leak Draft/Archived/Hidden/Inactive items publicly
+    const publicItems = rawItems.filter((item) => {
+      if (col === 'merchandiseProducts') return item.active === true;
+      if ('publishStatus' in item) return item.publishStatus === 'Published';
+      return true;
+    });
+    res.json({
+      items: publicItems,
+      hiddenOrEditedIds: rawItems.map((i) => i.id),
+      deletedIds: storeMgr.cmsStore.deletedIds[col] || [],
+    });
+  });
+
+  app.get('/api/public/cms/verify-certificate/:certId', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cleaned = String(req.params.certId || '').trim().toUpperCase();
+    const list = storeMgr.cmsStore.collections.certificateVerifications || [];
+    const found = list.find(
+      (c) => String(c.certificateId || c.id || '').toUpperCase() === cleaned
+    );
+    if (!found) {
+      res.status(404).json({ found: false });
+      return;
+    }
+    res.json({ found: true, record: found });
+  });
+
+  app.get('/api/public/cms/track-order/:orderNumber', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cleaned = String(req.params.orderNumber || '').trim().toUpperCase();
+    const list = storeMgr.cmsStore.collections.merchandiseOrderTrackers || [];
+    const found = list.find(
+      (t) => String(t.orderNumber || t.id || '').toUpperCase() === cleaned
+    );
+    if (!found) {
+      res.status(404).json({ found: false });
+      return;
+    }
+    res.json({ found: true, tracker: found });
   });
 
   // Public single-ID My Hours lookup (returns aggregated non-PII ledger for an exact Volunteer_ID)

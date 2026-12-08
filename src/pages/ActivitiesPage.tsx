@@ -102,7 +102,7 @@ export const ActivitiesPage: React.FC = () => {
                 setVisibleCount(pageStep);
               }}
               placeholder={t.activities.searchPlaceholder}
-              className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]"
+              className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
             />
           </div>
           <div className="md:col-span-4">
@@ -116,7 +116,7 @@ export const ActivitiesPage: React.FC = () => {
                 setCategory(e.target.value);
                 setVisibleCount(pageStep);
               }}
-              className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#14213D]"
+              className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
             >
               <option value="ALL">{t.activities.allCategories}</option>
               {ACTIVITY_CATEGORIES.map((cat) => (
@@ -138,7 +138,7 @@ export const ActivitiesPage: React.FC = () => {
                 setDateFilter(e.target.value);
                 setVisibleCount(pageStep);
               }}
-              className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#14213D]"
+              className="w-full px-3 py-2.5 border border-slate-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
             />
           </div>
         </div>
@@ -197,7 +197,7 @@ export const ActivitiesPage: React.FC = () => {
                     </div>
                     <Link
                       to={`/activities/${act.id}`}
-                      className="mt-4 inline-flex items-center justify-center px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md hover:bg-[#1E3158] transition-colors"
+                      className="mt-4 inline-flex items-center justify-center min-h-[38px] px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md hover:bg-[#1E3158] transition-colors"
                     >
                       {t.activities.viewDetails}
                     </Link>

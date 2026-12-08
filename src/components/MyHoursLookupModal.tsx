@@ -123,7 +123,7 @@ export const MyHoursLookupModal: React.FC = () => {
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             className={`relative w-full ${
               matchedLedger ? 'max-w-lg' : 'max-w-md'
-            } bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden z-10`}
+            } max-h-[90vh] overflow-y-auto bg-white border border-slate-200 rounded-2xl shadow-2xl z-10`}
           >
             {/* Header Strip */}
             <div className="bg-[#14213D] px-6 py-5 text-white flex items-start justify-between gap-4">

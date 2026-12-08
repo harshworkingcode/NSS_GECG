@@ -67,7 +67,7 @@ export const FaqPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setCategory('ALL')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`flex-auto sm:flex-initial min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap text-center cursor-pointer ${
                 category === 'ALL'
                   ? 'bg-white text-[#14213D] shadow-xs'
                   : 'text-[#6B7280] hover:text-[#14213D]'
@@ -80,7 +80,7 @@ export const FaqPage: React.FC = () => {
                 key={cat}
                 type="button"
                 onClick={() => setCategory(cat)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                className={`flex-auto sm:flex-initial min-h-[36px] px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap text-center cursor-pointer ${
                   category === cat
                     ? 'bg-white text-[#14213D] shadow-xs'
                     : 'text-[#6B7280] hover:text-[#14213D]'
@@ -102,7 +102,7 @@ export const FaqPage: React.FC = () => {
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t.faqs.searchPlaceholder}
               aria-label={t.faqs.searchPlaceholder}
-              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:border-[#14213D]"
+              className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
             />
           </div>
         </div>

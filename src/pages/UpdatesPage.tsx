@@ -98,7 +98,7 @@ export const UpdatesPage: React.FC = () => {
                   setVisibleCount(pageStep);
                 }}
                 placeholder={t.updates.searchPlaceholder}
-                className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-md text-sm"
+                className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
               />
             </div>
 
@@ -112,7 +112,7 @@ export const UpdatesPage: React.FC = () => {
                 setCategory(e.target.value);
                 setVisibleCount(pageStep);
               }}
-              className="px-3 py-2.5 border border-slate-200 rounded-md text-sm bg-white"
+              className="px-3 py-2.5 border border-slate-200 rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#14213D]/20 focus:border-[#14213D] transition-colors"
             >
               <option value="ALL">{t.home.allUpdatesTab}</option>
               {CATEGORIES.map((c) => (
