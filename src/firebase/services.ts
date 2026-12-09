@@ -106,6 +106,13 @@ export function invalidatePublicCache(prefix?: string): void {
   publicQueryCache.invalidate(prefix);
 }
 
+function resolvePortalCmsBase(): '/api/superadmin/cms' | '/api/admin/cms' | null {
+  const portalRole = getInMemoryPortalRole();
+  if (portalRole === 'superadmin') return '/api/superadmin/cms';
+  if (portalRole === 'admin') return '/api/admin/cms';
+  return null;
+}
+
 interface PublicCollectionOverlay<T extends { id: string }> {
   items: T[];
   hiddenOrEditedIds: string[];
@@ -398,10 +405,8 @@ export async function saveServiceHoursRules(params: {
   actorRole: UserRole;
 }): Promise<ServiceHoursRulesConfig> {
   const portalRole = getInMemoryPortalRole();
-  if (portalRole === 'admin') {
-    throw new Error('Access denied: Only Superadmin can modify NSS Unit Service Hours rules.');
-  }
-  if (portalRole !== 'superadmin' && params.actorRole !== 'super_admin') {
+  const portalBase = resolvePortalCmsBase();
+  if (!portalBase && params.actorRole !== 'super_admin') {
     throw new Error('Only Super Admins can modify NSS Unit Service Hours rules.');
   }
   const normalized = normalizeServiceHoursRules({
@@ -428,12 +433,12 @@ export async function saveServiceHoursRules(params: {
     updatedBy: params.actorEmail,
   };
 
-  if (portalRole === 'superadmin') {
-    await portalFetch('/api/superadmin/cms/site-content/serviceHoursRules', {
+  if (portalBase) {
+    await portalFetch(`${portalBase}/site-content/serviceHoursRules`, {
       method: 'PUT',
       body: JSON.stringify({ data: serializableRules }),
     });
-    await portalFetch('/api/superadmin/cms/hourAuditLogs', {
+    await portalFetch(`${portalBase}/hourAuditLogs`, {
       method: 'POST',
       body: JSON.stringify({
         ...buildAuditLogDraft({
@@ -444,7 +449,7 @@ export async function saveServiceHoursRules(params: {
           reason: `Rules updated (default ${normalized.defaultEventHours}h, max ${normalized.maxHoursPerEvent}h, approval ${normalized.requireApproval ? 'required' : 'auto'})`,
           performedByUid: params.actorUid,
           performedByEmail: params.actorEmail,
-          performedByRole: 'super_admin',
+          performedByRole: portalRole === 'superadmin' ? 'super_admin' : 'admin',
         }),
       }),
     }).catch(() => {});
@@ -511,12 +516,9 @@ export async function saveSiteContentDoc<T extends Record<string, unknown>>(
   data: T,
   updatedByUid: string
 ): Promise<void> {
-  const portalRole = getInMemoryPortalRole();
-  if (portalRole === 'admin') {
-    throw new Error('Access denied: Only Superadmin can modify core website settings and content.');
-  }
-  if (portalRole === 'superadmin') {
-    await portalFetch(`/api/superadmin/cms/site-content/${encodeURIComponent(docKey)}`, {
+  const portalBase = resolvePortalCmsBase();
+  if (portalBase) {
+    await portalFetch(`${portalBase}/site-content/${encodeURIComponent(docKey)}`, {
       method: 'PUT',
       body: JSON.stringify({ data }),
     });
@@ -855,10 +857,13 @@ export async function fetchPublishedLatestUpdates(
 
 export type PublicMediaSection =
   | 'branding'
+  | 'objectives'
   | 'activities'
   | 'gallery'
   | 'notices'
   | 'achievements'
+  | 'merchandise'
+  | 'certificates'
   | 'team';
 
 export async function uploadPublicMediaFile(
@@ -1149,8 +1154,9 @@ export async function updateMerchandiseOrderStatus(params: {
   trackingNote: string;
   deductInventoryOnConfirm?: boolean;
 }): Promise<void> {
-  if (getInMemoryPortalRole() === 'superadmin') {
-    await portalFetch(`/api/superadmin/cms/merchandiseOrders/${encodeURIComponent(params.order.id)}`, {
+  const portalBase = resolvePortalCmsBase();
+  if (portalBase) {
+    await portalFetch(`${portalBase}/merchandiseOrders/${encodeURIComponent(params.order.id)}`, {
       method: 'PUT',
       body: JSON.stringify({
         orderStatus: params.orderStatus,
@@ -1160,7 +1166,7 @@ export async function updateMerchandiseOrderStatus(params: {
       }),
     });
     await portalFetch(
-      `/api/superadmin/cms/merchandiseOrderTrackers/${encodeURIComponent(params.order.orderNumber)}`,
+      `${portalBase}/merchandiseOrderTrackers/${encodeURIComponent(params.order.orderNumber)}`,
       {
         method: 'PUT',
         body: JSON.stringify({
@@ -1452,12 +1458,13 @@ export async function fetchAllAdminCollections(): Promise<{
   messages: ContactMessage[];
   admins: AdminRoleRecord[];
 }> {
-  if (getInMemoryPortalRole() === 'superadmin') {
+  const portalBase = resolvePortalCmsBase();
+  if (portalBase) {
     const overview = await portalFetch<{
       siteContent: Record<string, unknown>;
       collections: Record<string, Array<Record<string, unknown> & { id: string }>>;
       deletedIds: Record<string, string[]>;
-    }>('/api/superadmin/cms/overview');
+    }>(`${portalBase}/overview`);
 
     const mapPublic = async <T extends { id: string }>(col: string, publishedOnly = false) => {
       const serverItems = (overview.collections?.[col] || []) as unknown as T[];
@@ -1522,7 +1529,9 @@ export async function fetchAllAdminCollections(): Promise<{
       mapPublic<CertificateRecord>('certificates'),
       mapPublic<BloodDonorPledge>('bloodDonors'),
       mapPublic<ContactMessage>('contactMessages'),
-      mapPublic<AdminRoleRecord>('admins'),
+      portalBase === '/api/superadmin/cms'
+        ? mapPublic<AdminRoleRecord>('admins')
+        : Promise.resolve([] as AdminRoleRecord[]),
     ]);
 
     return {
@@ -1662,6 +1671,33 @@ export async function updateVolunteerRecord(
     rules?: ServiceHoursRulesConfig;
   }
 ): Promise<void> {
+  const portalBase = resolvePortalCmsBase();
+  if (portalBase) {
+    await portalFetch(`${portalBase}/volunteers/${encodeURIComponent(volDocId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    });
+    if (publicSyncContext && isValidVolunteerLookupId(publicSyncContext.volunteer.volunteerId)) {
+      const mergedVolunteer: VolunteerProfile = {
+        ...publicSyncContext.volunteer,
+        ...updates,
+      };
+      const publicPayload = buildPublicVolunteerHoursPayload({
+        volunteer: mergedVolunteer,
+        attendance: publicSyncContext.attendance,
+        rules: publicSyncContext.rules,
+      });
+      await portalFetch(
+        `${portalBase}/publicVolunteerHours/${encodeURIComponent(publicPayload.volunteerId)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(publicPayload),
+        }
+      ).catch(() => {});
+    }
+    return;
+  }
+
   try {
     if (publicSyncContext && isValidVolunteerLookupId(publicSyncContext.volunteer.volunteerId)) {
       const mergedVolunteer: VolunteerProfile = {
@@ -1709,9 +1745,8 @@ export async function createVolunteerWithCounter(params: {
   membershipStatus?: MembershipStatus;
   initialAdjustmentHours?: number;
 }): Promise<VolunteerProfile> {
+  const portalBase = resolvePortalCmsBase();
   const year = new Date().getFullYear();
-  const counterKey = `vol_${year}`;
-  const counterRef = doc(db, 'counters', counterKey);
   const volDocId = makeId('vol');
   const joinedDate = new Date().toISOString().slice(0, 10);
   const safeAdjustment = Math.min(
@@ -1719,6 +1754,63 @@ export async function createVolunteerWithCounter(params: {
     Math.max(0, Math.round(Number(params.initialAdjustmentHours || 0) * 100) / 100)
   );
   const status: MembershipStatus = params.membershipStatus || 'Active';
+
+  if (portalBase) {
+    const overview = await portalFetch<{
+      collections?: { volunteers?: Array<Record<string, unknown>> };
+    }>(`${portalBase}/overview`);
+    const existingList = overview.collections?.volunteers || [];
+    const prefix = `NSS-GECG-${year}-`;
+    let maxSeq = existingList.length;
+    for (const v of existingList) {
+      const rawId = String(v.volunteerId || '');
+      if (rawId.startsWith(prefix)) {
+        const tail = Number(rawId.slice(prefix.length));
+        if (Number.isFinite(tail) && tail > maxSeq) maxSeq = tail;
+      }
+    }
+    const volunteerId = formatVolunteerId(year, maxSeq + 1);
+    const volunteerBase: Omit<VolunteerProfile, 'id' | 'createdAt' | 'updatedAt'> = {
+      volunteerId,
+      fullName: params.fullName.trim(),
+      studentRegNo: params.studentRegNo.trim(),
+      rollNo: params.rollNo.trim(),
+      department: params.department.trim(),
+      batch: params.batch.trim(),
+      semester: params.semester.trim(),
+      ...(params.photoUrl?.trim() ? { photoUrl: params.photoUrl.trim() } : {}),
+      email: params.email.trim().toLowerCase(),
+      mobile: params.mobile.trim(),
+      ...(params.address?.trim() ? { address: params.address.trim() } : {}),
+      membershipStatus: status,
+      joinedDate,
+      attendanceHours: 0,
+      adjustmentHours: safeAdjustment,
+      eventsAttendedCount: 0,
+      verifiedHourRecords: [],
+    };
+    await portalFetch(`${portalBase}/volunteers/${encodeURIComponent(volDocId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(volunteerBase),
+    });
+    const createdProfile: VolunteerProfile = {
+      id: volDocId,
+      ...volunteerBase,
+    };
+    const publicPayload = buildPublicVolunteerHoursPayload({
+      volunteer: createdProfile,
+      attendance: [],
+      adjustmentHoursOverride: safeAdjustment,
+    });
+    await portalFetch(`${portalBase}/publicVolunteerHours/${encodeURIComponent(volunteerId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(publicPayload),
+    }).catch(() => {});
+    return createdProfile;
+  }
+
+  const counterKey = `vol_${year}`;
+  const counterRef = doc(db, 'counters', counterKey);
 
   try {
     return await runTransaction(db, async (tx) => {
@@ -1822,50 +1914,17 @@ export async function upsertDocument<T extends Record<string, unknown>>(
   payload: T,
   hasCreatedAt = true
 ): Promise<string> {
-  const portalRole = getInMemoryPortalRole();
-  if (portalRole === 'superadmin') {
+  const portalBase = resolvePortalCmsBase();
+  if (portalBase) {
     const endpoint = docId
-      ? `/api/superadmin/cms/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`
-      : `/api/superadmin/cms/${encodeURIComponent(collectionName)}`;
+      ? `${portalBase}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`
+      : `${portalBase}/${encodeURIComponent(collectionName)}`;
     const res = await portalFetch<{ item: { id: string } }>(endpoint, {
       method: docId ? 'PUT' : 'POST',
       body: JSON.stringify(payload),
     });
     invalidatePublicCache();
     return res.item.id;
-  }
-
-  if (portalRole === 'admin') {
-    const adminEndpointMap: Record<string, string> = {
-      galleryAlbums: '/api/admin/gallery/albums',
-      galleryItems: '/api/admin/gallery/items',
-      activities: '/api/admin/activities',
-      events: '/api/admin/events',
-    };
-    const base = adminEndpointMap[collectionName];
-    if (!base) {
-      throw new Error('Access denied: Only Superadmin can modify this section.');
-    }
-    const usePut = Boolean(docId) && collectionName !== 'galleryItems';
-    const url = usePut ? `${base}/${encodeURIComponent(docId!)}` : base;
-    const res = await portalFetch<{
-      album?: { id: string };
-      item?: { id: string };
-      activity?: { id: string };
-      event?: { id: string };
-    }>(url, {
-      method: usePut ? 'PUT' : 'POST',
-      body: JSON.stringify(payload),
-    });
-    invalidatePublicCache();
-    return (
-      res.album?.id ||
-      res.item?.id ||
-      res.activity?.id ||
-      res.event?.id ||
-      docId ||
-      ''
-    );
   }
 
   const resolvedId = docId || makeId(collectionName.slice(0, 4));
@@ -1892,27 +1951,12 @@ export async function upsertDocument<T extends Record<string, unknown>>(
 }
 
 export async function deleteCollectionDoc(collectionName: string, docId: string): Promise<void> {
-  const portalRole = getInMemoryPortalRole();
-  if (portalRole === 'superadmin') {
+  const portalBase = resolvePortalCmsBase();
+  if (portalBase) {
     await portalFetch(
-      `/api/superadmin/cms/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`,
+      `${portalBase}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`,
       { method: 'DELETE' }
     );
-    invalidatePublicCache();
-    return;
-  }
-  if (portalRole === 'admin') {
-    const adminEndpointMap: Record<string, string> = {
-      galleryAlbums: '/api/admin/gallery/albums',
-      galleryItems: '/api/admin/gallery/items',
-      activities: '/api/admin/activities',
-      events: '/api/admin/events',
-    };
-    const base = adminEndpointMap[collectionName];
-    if (!base) {
-      throw new Error('Access denied: Only Superadmin can delete items from this section.');
-    }
-    await portalFetch(`${base}/${encodeURIComponent(docId)}`, { method: 'DELETE' });
     invalidatePublicCache();
     return;
   }
@@ -2048,6 +2092,128 @@ export async function saveAttendanceRecord(params: {
 }): Promise<AttendanceRecord> {
   const rules = params.rules ? normalizeServiceHoursRules(params.rules) : await fetchServiceHoursRules();
   const attId = `${params.eventId}_${params.uid}`;
+  const portalBase = resolvePortalCmsBase();
+  if (portalBase) {
+    const existingData =
+      (params.allAttendance || []).find(
+        (a) => a.id === attId || (a.eventId === params.eventId && a.uid === params.uid)
+      ) || null;
+    const existingResolvedStatus = existingData ? resolveAttendanceVerificationStatus(existingData) : null;
+    const isModifyingApproved =
+      Boolean(existingData) &&
+      existingResolvedStatus === 'Approved' &&
+      (existingData?.status !== params.status || Number(existingData?.hoursCredited || 0) !== Number(params.hoursCredited));
+
+    const localValidation = validateServiceHourEntry({
+      status: params.status,
+      hoursCredited: params.hoursCredited,
+      rules,
+      event: params.event,
+      requiresReason: isModifyingApproved,
+      reason: params.correctionReason,
+    });
+    if (!localValidation.valid) {
+      throw new Error(localValidation.error || 'Invalid service hours entry.');
+    }
+
+    const normalizedHours = localValidation.normalizedHours;
+    const eligible = isRecordEligibleForHours({ status: params.status }, rules);
+    const verificationStatus = isModifyingApproved
+      ? 'Approved'
+      : eligible && rules.requireApproval
+        ? 'Pending'
+        : 'Approved';
+
+    const resolvedActorUid = params.actorUid || params.markedBy;
+    const resolvedActorEmail = params.actorEmail || params.markedBy;
+    const resolvedActorRole: UserRole = params.actorRole || (getInMemoryPortalRole() === 'superadmin' ? 'super_admin' : 'admin');
+    const resolvedCategory =
+      params.eventCategory || params.event?.activityCategory || existingData?.eventCategory || 'General NSS Service';
+    const nowIso = new Date().toISOString();
+
+    const updatedRecord: AttendanceRecord = {
+      id: attId,
+      eventId: params.eventId,
+      eventTitle: params.eventTitle,
+      eventCategory: resolvedCategory,
+      eventDate: params.eventDate,
+      uid: params.uid,
+      volunteerId: params.volunteerId || '',
+      volunteerName: params.volunteerName,
+      status: params.status,
+      hoursCredited: normalizedHours,
+      verificationStatus,
+      verifiedBy: verificationStatus === 'Approved' ? resolvedActorUid : existingData?.verifiedBy,
+      verifiedByName: verificationStatus === 'Approved' ? resolvedActorEmail : existingData?.verifiedByName,
+      verifiedAt: verificationStatus === 'Approved' ? nowIso : existingData?.verifiedAt,
+      isCorrected: isModifyingApproved ? true : existingData?.isCorrected,
+      lastCorrectionReason: isModifyingApproved ? params.correctionReason?.trim() : existingData?.lastCorrectionReason,
+      markedBy: params.markedBy,
+    };
+
+    await portalFetch(`${portalBase}/attendance/${encodeURIComponent(attId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(updatedRecord),
+    });
+
+    const auditAction = isModifyingApproved
+      ? 'HOURS_CORRECTED'
+      : verificationStatus === 'Approved' && existingResolvedStatus !== 'Approved' && eligible
+        ? 'HOURS_APPROVED'
+        : 'ATTENDANCE_RECORDED';
+
+    await portalFetch(`${portalBase}/hourAuditLogs`, {
+      method: 'POST',
+      body: JSON.stringify(
+        buildAuditLogDraft({
+          targetUid: params.uid,
+          volunteerDocId: params.volunteer?.id,
+          volunteerId: params.volunteerId || params.volunteer?.volunteerId,
+          volunteerName: params.volunteerName,
+          eventId: params.eventId,
+          eventTitle: params.eventTitle,
+          action: auditAction,
+          previousStatus: existingData ? `${existingData.status}/${existingResolvedStatus}` : undefined,
+          newStatus: `${params.status}/${verificationStatus}`,
+          previousHours: existingData ? Number(existingData.hoursCredited || 0) : 0,
+          newHours: normalizedHours,
+          reason:
+            params.correctionReason?.trim() ||
+            (verificationStatus === 'Pending'
+              ? 'Attendance recorded; awaiting officer verification'
+              : 'Attendance recorded under unit rules'),
+          performedByUid: resolvedActorUid,
+          performedByEmail: resolvedActorEmail,
+          performedByRole: resolvedActorRole,
+        })
+      ),
+    }).catch(() => {});
+
+    if (params.volunteer) {
+      const merged = [
+        ...(params.allAttendance || []).filter((a) => a.id !== attId && !(a.eventId === params.eventId && a.uid === params.uid)),
+        updatedRecord,
+      ];
+      const rollup = buildCompactVolunteerRollup(params.volunteer, merged, rules);
+      await portalFetch(`${portalBase}/volunteers/${encodeURIComponent(params.volunteer.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(rollup),
+      }).catch(() => {});
+      if (isValidVolunteerLookupId(params.volunteer.volunteerId)) {
+        const publicPayload = buildPublicVolunteerHoursPayload({
+          volunteer: { ...params.volunteer, ...rollup },
+          attendance: merged,
+          rules,
+        });
+        await portalFetch(
+          `${portalBase}/publicVolunteerHours/${encodeURIComponent(publicPayload.volunteerId)}`,
+          { method: 'PUT', body: JSON.stringify(publicPayload) }
+        ).catch(() => {});
+      }
+    }
+    return updatedRecord;
+  }
+
   const ref = doc(db, 'attendance', attId);
 
   try {
@@ -2257,6 +2423,7 @@ export async function verifyAttendanceHoursRecord(params: {
         ? 'reject_hours'
         : 'correct_hours';
 
+  const portalBase = resolvePortalCmsBase();
   const { normalizedHours } = await validateActionWithBackend({
     actionType,
     eventId: params.record.eventId,
@@ -2272,6 +2439,86 @@ export async function verifyAttendanceHoursRecord(params: {
   const nowIso = new Date().toISOString();
   const cleanReason = String(params.reason || '').trim();
   const isCorrection = params.decision === 'Correct' || (prevResolved === 'Approved' && params.decision === 'Approve');
+
+  if (portalBase) {
+    const updatedRecord: AttendanceRecord = {
+      ...params.record,
+      status: targetStatus,
+      hoursCredited: normalizedHours,
+      verificationStatus: newVerificationStatus,
+      verifiedBy: params.actorUid,
+      verifiedByName: params.actorEmail,
+      verifiedAt: nowIso,
+      verificationNote:
+        cleanReason ||
+        (newVerificationStatus === 'Approved'
+          ? 'Verified and approved by NSS officer'
+          : 'Rejected by NSS officer'),
+      isCorrected: isCorrection || params.record.isCorrected,
+      lastCorrectionReason: isCorrection && cleanReason ? cleanReason : params.record.lastCorrectionReason,
+    };
+
+    await portalFetch(`${portalBase}/attendance/${encodeURIComponent(params.record.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(updatedRecord),
+    });
+
+    const auditAction =
+      params.decision === 'Reject'
+        ? 'HOURS_REJECTED'
+        : params.decision === 'Correct'
+          ? 'HOURS_CORRECTED'
+          : 'HOURS_APPROVED';
+
+    await portalFetch(`${portalBase}/hourAuditLogs`, {
+      method: 'POST',
+      body: JSON.stringify(
+        buildAuditLogDraft({
+          targetUid: params.record.uid,
+          volunteerDocId: params.volunteer?.id,
+          volunteerId: params.record.volunteerId || params.volunteer?.volunteerId,
+          volunteerName: params.record.volunteerName,
+          eventId: params.record.eventId,
+          eventTitle: params.record.eventTitle,
+          action: auditAction,
+          previousStatus: `${params.record.status}/${prevResolved}`,
+          newStatus: `${targetStatus}/${newVerificationStatus}`,
+          previousHours: Number(params.record.hoursCredited || 0),
+          newHours: normalizedHours,
+          reason:
+            cleanReason ||
+            (params.decision === 'Approve' ? 'Approved after attendance review' : 'Updated by NSS officer'),
+          performedByUid: params.actorUid,
+          performedByEmail: params.actorEmail,
+          performedByRole: params.actorRole,
+        })
+      ),
+    }).catch(() => {});
+
+    if (params.volunteer) {
+      const merged = [
+        ...params.allAttendance.filter((a) => a.id !== params.record.id),
+        updatedRecord,
+      ];
+      const rollup = buildCompactVolunteerRollup(params.volunteer, merged, rules);
+      await portalFetch(`${portalBase}/volunteers/${encodeURIComponent(params.volunteer.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(rollup),
+      }).catch(() => {});
+      if (isValidVolunteerLookupId(params.volunteer.volunteerId)) {
+        const publicPayload = buildPublicVolunteerHoursPayload({
+          volunteer: { ...params.volunteer, ...rollup },
+          attendance: merged,
+          rules,
+        });
+        await portalFetch(
+          `${portalBase}/publicVolunteerHours/${encodeURIComponent(publicPayload.volunteerId)}`,
+          { method: 'PUT', body: JSON.stringify(publicPayload) }
+        ).catch(() => {});
+      }
+    }
+    return updatedRecord;
+  }
 
   const batch = writeBatch(db);
   batch.update(doc(db, 'attendance', params.record.id), {
@@ -2430,6 +2677,45 @@ export async function updateVolunteerAdjustmentHours(params: {
   const rollup = buildCompactVolunteerRollup(params.volunteer, params.attendance, rules, roundedHours);
   const previousAdjustment = Number(params.volunteer.adjustmentHours || 0);
 
+  const portalBase = resolvePortalCmsBase();
+  if (portalBase) {
+    await portalFetch(`${portalBase}/volunteers/${encodeURIComponent(params.volunteer.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(rollup),
+    });
+    if (isValidVolunteerLookupId(params.volunteer.volunteerId)) {
+      const publicPayload = buildPublicVolunteerHoursPayload({
+        volunteer: { ...params.volunteer, ...rollup },
+        attendance: params.attendance,
+        rules,
+        adjustmentHoursOverride: roundedHours,
+      });
+      await portalFetch(
+        `${portalBase}/publicVolunteerHours/${encodeURIComponent(publicPayload.volunteerId)}`,
+        { method: 'PUT', body: JSON.stringify(publicPayload) }
+      ).catch(() => {});
+    }
+    await portalFetch(`${portalBase}/hourAuditLogs`, {
+      method: 'POST',
+      body: JSON.stringify(
+        buildAuditLogDraft({
+          targetUid: params.volunteer.uid || params.volunteer.volunteerId,
+          volunteerDocId: params.volunteer.id,
+          volunteerId: params.volunteer.volunteerId,
+          volunteerName: params.volunteer.fullName,
+          action: 'ADJUSTMENT_UPDATED',
+          previousHours: previousAdjustment,
+          newHours: roundedHours,
+          reason: cleanReason,
+          performedByUid: params.actorUid,
+          performedByEmail: params.actorEmail,
+          performedByRole: params.actorRole,
+        })
+      ),
+    }).catch(() => {});
+    return;
+  }
+
   const batch = writeBatch(db);
   batch.update(doc(db, 'volunteers', params.volunteer.id), {
     ...rollup,
@@ -2494,10 +2780,10 @@ export async function issueCertificateWithCounter(params: {
   signatory2Image?: string;
   issuedByUid: string;
 }): Promise<string> {
-  const portalRole = getInMemoryPortalRole();
+  const portalBase = resolvePortalCmsBase();
   const year = new Date().getFullYear();
 
-  if (portalRole === 'superadmin') {
+  if (portalBase) {
     const certificateId = formatCertificateId(year, Math.floor(1000 + Math.random() * 8999));
     const fullCert: Omit<CertificateRecord, 'id'> = {
       certificateId,
@@ -2523,13 +2809,13 @@ export async function issueCertificateWithCounter(params: {
       revokedReason: '',
       issuedBy: params.issuedByUid,
     };
-    await portalFetch(`/api/superadmin/cms/certificates/${encodeURIComponent(certificateId)}`, {
+    await portalFetch(`${portalBase}/certificates/${encodeURIComponent(certificateId)}`, {
       method: 'PUT',
       body: JSON.stringify(fullCert),
     });
     const publicVerification = toPublicCertificateVerification({ id: certificateId, ...fullCert });
     await portalFetch(
-      `/api/superadmin/cms/certificateVerifications/${encodeURIComponent(certificateId)}`,
+      `${portalBase}/certificateVerifications/${encodeURIComponent(certificateId)}`,
       {
         method: 'PUT',
         body: JSON.stringify(publicVerification),
@@ -2601,13 +2887,14 @@ export async function issueCertificateWithCounter(params: {
 }
 
 export async function revokeCertificate(certificateId: string, reason: string): Promise<void> {
-  if (getInMemoryPortalRole() === 'superadmin') {
-    await portalFetch(`/api/superadmin/cms/certificates/${encodeURIComponent(certificateId)}`, {
+  const portalBase = resolvePortalCmsBase();
+  if (portalBase) {
+    await portalFetch(`${portalBase}/certificates/${encodeURIComponent(certificateId)}`, {
       method: 'PUT',
       body: JSON.stringify({ status: 'Revoked', revokedReason: reason.trim() }),
     });
     await portalFetch(
-      `/api/superadmin/cms/certificateVerifications/${encodeURIComponent(certificateId)}`,
+      `${portalBase}/certificateVerifications/${encodeURIComponent(certificateId)}`,
       {
         method: 'PUT',
         body: JSON.stringify({ status: 'Revoked', revokedReason: reason.trim() }),
@@ -2638,8 +2925,9 @@ export async function updateContactMessageStatus(
   msgId: string,
   status: 'Unread' | 'Read' | 'Resolved'
 ): Promise<void> {
-  if (getInMemoryPortalRole() === 'superadmin') {
-    await portalFetch(`/api/superadmin/cms/contactMessages/${encodeURIComponent(msgId)}`, {
+  const portalBase = resolvePortalCmsBase();
+  if (portalBase) {
+    await portalFetch(`${portalBase}/contactMessages/${encodeURIComponent(msgId)}`, {
       method: 'PUT',
       body: JSON.stringify({ status }),
     });

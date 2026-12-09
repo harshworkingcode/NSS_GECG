@@ -95,7 +95,7 @@ export const AdminServiceHoursPanel: React.FC<AdminServiceHoursPanelProps> = ({
   onFeedback,
 }) => {
   const [subTab, setSubTab] = useState<SubTabKey>('approvals');
-  const isSuperAdmin = canModifyServiceHoursRules(actorRole);
+  const isSuperAdmin = canModifyServiceHoursRules(actorRole) || actorRole === 'admin';
 
   // Approvals & Ledger state
   const [searchQuery, setSearchQuery] = useState('');

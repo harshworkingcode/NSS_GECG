@@ -1,6 +1,11 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import {
+  DEFAULT_ADMIN_PERMISSIONS,
+  normalizeAdminPermissionMap,
+  type AdminPermissionMap,
+} from './src/utils/adminPermissions.ts';
 import type {
   AdminAccountRecord,
   SuperadminSetupRecord,
@@ -42,14 +47,18 @@ export const ALL_CMS_COLLECTIONS = new Set([
   'bloodDonors',
   'contactMessages',
   'volunteers',
+  'publicVolunteerHours',
   'attendance',
   'hourAuditLogs',
+  'certificateTemplates',
+  'eventRegistrations',
 ]);
 
 export interface PersistedRbacConfig {
   tokenSigningSecret: string;
   superadminSetup: SuperadminSetupRecord | null;
   adminAccounts: AdminAccountRecord[];
+  adminPermissions: AdminPermissionMap;
   updatedAt: string;
 }
 
@@ -84,6 +93,10 @@ export function createStoreManager(dataDir: string) {
           tokenSigningSecret: secret,
           superadminSetup: raw.superadminSetup || null,
           adminAccounts: Array.isArray(raw.adminAccounts) ? raw.adminAccounts : [],
+          adminPermissions: normalizeAdminPermissionMap(
+            raw.adminPermissions,
+            DEFAULT_ADMIN_PERMISSIONS
+          ),
           updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
         };
         if (secret !== raw.tokenSigningSecret) {
@@ -99,6 +112,7 @@ export function createStoreManager(dataDir: string) {
       tokenSigningSecret: crypto.randomBytes(32).toString('hex'),
       superadminSetup: null,
       adminAccounts: [],
+      adminPermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
       updatedAt: new Date().toISOString(),
     };
     try {

@@ -377,8 +377,8 @@ export function resolveRouteSeo(
   if (NOINDEX_ROUTES.has(normalizedPath)) {
     const restrictedTitles: Record<string, { title: string; description: string }> = {
       '/admin': {
-        title: 'Admin Portal — Coordinator Access | NSS GEC Godda',
-        description: 'Restricted coordinator portal for authorized NSS GEC Godda admins.',
+        title: 'Admin Workspace | NSS GEC Godda',
+        description: 'Admin Workspace for authorized NSS GEC Godda administrators.',
       },
       '/superadmin': {
         title: 'Superadmin Portal — Full Control | NSS GEC Godda',

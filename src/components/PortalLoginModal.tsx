@@ -16,11 +16,13 @@ import {
   portalFetch,
   setInMemoryPortalToken,
 } from '../utils/portalApi';
+import type { AdminPermissionMap } from '../utils/adminPermissions';
 
 export interface PortalSessionInfo {
   role: ActivePortalRole;
   subject: string;
   displayName: string;
+  permissions?: AdminPermissionMap;
   expiresAt?: string;
 }
 
@@ -112,9 +114,10 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
           role: 'admin';
           subject: string;
           displayName: string;
+          permissions?: AdminPermissionMap;
           token: string;
           expiresAt: string;
-        }>('/api/admin/auth/login', {
+        }>('/api/admin/login', {
           method: 'POST',
           body: JSON.stringify({
             adminId: cleanedId,
@@ -127,6 +130,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
           role: 'admin',
           subject: res.subject,
           displayName: res.displayName,
+          permissions: res.permissions,
           expiresAt: res.expiresAt,
         });
       } catch (err) {
@@ -161,7 +165,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
           displayName: string;
           token: string;
           expiresAt: string;
-        }>('/api/superadmin/auth/setup', {
+        }>('/api/superadmin/setup', {
           method: 'POST',
           body: JSON.stringify({
             email: cleanedEmail,
@@ -194,7 +198,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
         displayName: string;
         token: string;
         expiresAt: string;
-      }>('/api/superadmin/auth/login', {
+      }>('/api/superadmin/login', {
         method: 'POST',
         body: JSON.stringify({
           email: cleanedEmail,
@@ -230,12 +234,12 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
               <Shield className="w-5 h-5 text-[#D4A017]" aria-hidden="true" />
             </div>
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-widest text-[#D4A017]">
-                {mode === 'superadmin'
-                  ? 'NSS GEC Godda · System Control'
-                  : 'NSS GEC Godda · Coordinator Desk'}
-              </p>
-              <h1 id="portal-login-modal-title" className="font-heading text-lg font-bold text-white mt-0.5">
+              {mode === 'superadmin' && (
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-[#D4A017]">
+                  NSS GEC Godda · System Control
+                </p>
+              )}
+              <h1 id="portal-login-modal-title" className={`font-heading text-lg font-bold text-white ${mode === 'superadmin' ? 'mt-0.5' : ''}`}>
                 {mode === 'superadmin'
                   ? isSetupMode
                     ? 'Initial Superadmin Setup'
@@ -255,13 +259,13 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
         </div>
 
         <div className="p-6 space-y-4">
-          <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
-            {mode === 'superadmin'
-              ? isSetupMode
+          {mode === 'superadmin' && (
+            <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
+              {isSetupMode
                 ? 'Set up the Superadmin email and password once. This one-time lock protects full website control.'
-                : 'Enter the Superadmin email and password to manage website content, settings, and admin accounts.'
-              : 'Enter the Admin ID and Passcode assigned by the Superadmin to manage service hours, gallery photos, and routine activities.'}
-          </p>
+                : 'Enter the Superadmin email and password to manage website content, settings, and admin accounts.'}
+            </p>
+          )}
 
           {error && (
             <div
@@ -301,7 +305,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                       required
                       value={adminId}
                       onChange={(e) => setAdminId(e.target.value.toUpperCase())}
-                      placeholder="e.g. COORD-01"
+                      placeholder="Enter admin id"
                       className="w-full pl-9 pr-3 py-2.5 text-sm font-mono font-semibold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#14213D]"
                     />
                   </div>

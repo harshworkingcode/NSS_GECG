@@ -97,6 +97,7 @@ export async function uploadPortalImageFile(
     body: JSON.stringify({
       mimeType: file.type,
       dataBase64,
+      section,
     }),
   });
   return res.url;

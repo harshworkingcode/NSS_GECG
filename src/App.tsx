@@ -230,11 +230,14 @@ export default function App() {
                   path="/admin"
                   element={
                     <AdminPortalPage
+                      settings={settings}
+                      statistics={statistics}
+                      contactInfo={contactInfo}
+                      legalContent={legalContent}
                       heroSlides={heroSlidesDoc.slides}
                       objectives={objectivesDoc.items}
                       collaborators={collaboratorsDoc.items}
                       professorMessages={professorMessagesDoc.items}
-                      statistics={statistics}
                       onRefreshSiteContent={loadSiteContent}
                     />
                   }

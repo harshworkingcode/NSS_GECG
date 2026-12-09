@@ -30,6 +30,7 @@ import type {
   SiteStatistics,
   TeamMember,
 } from '../../types/nss';
+import type { AdminPermissionMap } from '../../utils/adminPermissions';
 import { buildCsvContent, isSafeUrl } from '../../utils/validation';
 import { NssEmblem } from '../NssEmblem';
 import { DICTIONARY } from '../../i18n/dictionary';
@@ -814,6 +815,7 @@ export const AdminContentPanel: React.FC<{
   collaborators: CollaboratorItem[];
   professorMessages: ProfessorMessageItem[];
   updatedByUid: string;
+  permissions?: AdminPermissionMap;
   onRefreshSiteContent: () => Promise<void>;
   onFeedback: (msg: string, isError?: boolean) => void;
 }> = ({
@@ -826,6 +828,7 @@ export const AdminContentPanel: React.FC<{
   collaborators,
   professorMessages,
   updatedByUid,
+  permissions,
   onRefreshSiteContent,
   onFeedback,
 }) => {
@@ -836,30 +839,110 @@ export const AdminContentPanel: React.FC<{
   const [legalForm, setLegalForm] = useState<SiteLegalContent>(legalContent);
   const [saving, setSaving] = useState(false);
 
+  const allowHero = permissions ? permissions.hero_banner : true;
+  const allowNotices = permissions ? permissions.notices : true;
+  const allowObjectives = permissions ? permissions.objectives : true;
+  const allowSupport = permissions ? permissions.support_contact : true;
+  const allowFooter = permissions ? permissions.footer_navigation : true;
+  const anySettingsCardWritable =
+    allowHero || allowNotices || allowObjectives || allowSupport || allowFooter;
+
   const saveAll = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isSafeUrl(setForm.officialLogoUrl) || !isSafeUrl(setForm.collegeSealUrl)) {
+    if (!anySettingsCardWritable) {
+      onFeedback('All Website Settings cards are locked by Superadmin.', true);
+      return;
+    }
+    if (allowHero && (!isSafeUrl(setForm.officialLogoUrl) || !isSafeUrl(setForm.collegeSealUrl))) {
       onFeedback('Logo URLs must use http:// or https://.', true);
       return;
     }
     setSaving(true);
     try {
-      const normalizedLegal: SiteLegalContent = {
-        ...legalForm,
-        privacyPolicy: legalForm.privacyPolicy.trim(),
-        privacyPolicyHi: legalForm.privacyPolicyHi.trim(),
-        termsConditions: legalForm.termsConditions.trim(),
-        termsConditionsHi: legalForm.termsConditionsHi.trim(),
-        lastUpdated: legalForm.lastUpdated || new Date().toISOString().slice(0, 10),
-      };
-      await Promise.all([
-        saveSiteContentDoc('settings', setForm as unknown as Record<string, unknown>, updatedByUid),
-        saveSiteContentDoc('statistics', statsForm as unknown as Record<string, unknown>, updatedByUid),
-        saveSiteContentDoc('contactInfo', contactForm as unknown as Record<string, unknown>, updatedByUid),
-        saveSiteContentDoc('legal', normalizedLegal as unknown as Record<string, unknown>, updatedByUid),
-      ]);
+      const tasks: Promise<void>[] = [];
+
+      if (allowHero || allowNotices || allowObjectives) {
+        const mergedSettings: SiteSettings = {
+          ...settings,
+          ...(allowHero
+            ? {
+                officialLogoUrl: setForm.officialLogoUrl,
+                collegeSealUrl: setForm.collegeSealUrl,
+                heroTitle: setForm.heroTitle,
+                heroTitleHi: setForm.heroTitleHi,
+                heroSubtitle: setForm.heroSubtitle,
+                heroSubtitleHi: setForm.heroSubtitleHi,
+              }
+            : {}),
+          ...(allowNotices
+            ? {
+                announcementText: setForm.announcementText,
+                announcementTextHi: setForm.announcementTextHi,
+                announcementLink: setForm.announcementLink,
+                announcementActive: setForm.announcementActive,
+              }
+            : {}),
+          ...(allowObjectives
+            ? {
+                aboutUnitIntro: setForm.aboutUnitIntro,
+                aboutUnitIntroHi: setForm.aboutUnitIntroHi,
+                aboutUnitVision: setForm.aboutUnitVision,
+                aboutUnitVisionHi: setForm.aboutUnitVisionHi,
+                aboutUnitMission: setForm.aboutUnitMission,
+                aboutUnitMissionHi: setForm.aboutUnitMissionHi,
+              }
+            : {}),
+        };
+        tasks.push(
+          saveSiteContentDoc('settings', mergedSettings as unknown as Record<string, unknown>, updatedByUid)
+        );
+      }
+
+      if (allowObjectives) {
+        tasks.push(
+          saveSiteContentDoc('statistics', statsForm as unknown as Record<string, unknown>, updatedByUid)
+        );
+      }
+
+      if (allowSupport || allowFooter) {
+        const mergedContact: SiteContactInfo = {
+          ...contactInfo,
+          ...(allowSupport
+            ? {
+                officialEmail: contactForm.officialEmail,
+                contactPhone: contactForm.contactPhone,
+                address: contactForm.address,
+                addressHi: contactForm.addressHi,
+                officeHours: contactForm.officeHours,
+                officeHoursHi: contactForm.officeHoursHi,
+                latitude: contactForm.latitude,
+                longitude: contactForm.longitude,
+              }
+            : {}),
+          ...(allowFooter ? { socialLinks: contactForm.socialLinks } : {}),
+        };
+        tasks.push(
+          saveSiteContentDoc('contactInfo', mergedContact as unknown as Record<string, unknown>, updatedByUid)
+        );
+      }
+
+      if (allowFooter) {
+        const normalizedLegal: SiteLegalContent = {
+          ...legalForm,
+          privacyPolicy: legalForm.privacyPolicy.trim(),
+          privacyPolicyHi: legalForm.privacyPolicyHi.trim(),
+          termsConditions: legalForm.termsConditions.trim(),
+          termsConditionsHi: legalForm.termsConditionsHi.trim(),
+          lastUpdated: legalForm.lastUpdated || new Date().toISOString().slice(0, 10),
+        };
+        tasks.push(
+          saveSiteContentDoc('legal', normalizedLegal as unknown as Record<string, unknown>, updatedByUid)
+        );
+      }
+
+      await Promise.all(tasks);
       await onRefreshSiteContent();
-      onFeedback('Website CMS settings, statistics, contact info, and legal policies saved.');
+      onFeedback('Unlocked website CMS settings saved.');
     } catch (err) {
       onFeedback(err instanceof Error ? err.message : 'Unable to save CMS content.', true);
     } finally {
@@ -901,320 +984,349 @@ export const AdminContentPanel: React.FC<{
           collaborators={collaborators}
           professorMessages={professorMessages}
           updatedByUid={updatedByUid}
+          permissions={permissions}
           onRefreshSiteContent={onRefreshSiteContent}
           onFeedback={onFeedback}
         />
       ) : (
         <form onSubmit={saveAll} className="space-y-6">
+      {/* 1. Official Branding & Homepage Hero Text */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <h3 className="font-heading text-base font-semibold text-[#14213D]">
-          Official Branding, SEO Metadata &amp; Announcement Bar
-        </h3>
-        <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-          <div className="flex items-center gap-3 shrink-0">
-            <NssEmblem logoUrl={setForm.officialLogoUrl} size="lg" />
-            {setForm.collegeSealUrl && (
-              <img
-                src={setForm.collegeSealUrl}
-                alt="College crest preview"
-                className="w-12 h-12 object-contain border border-slate-200 rounded-lg p-1 bg-white"
-              />
-            )}
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-heading text-base font-semibold text-[#14213D]">
+            Official Branding &amp; Homepage Hero Text
+          </h3>
+          {!allowHero && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+              <Lock className="w-3 h-3" aria-hidden="true" />
+              <span>Locked</span>
+            </span>
+          )}
+        </div>
+        <fieldset disabled={!allowHero} className={!allowHero ? 'opacity-60 space-y-4' : 'space-y-4'}>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="flex items-center gap-3 shrink-0">
+              <NssEmblem logoUrl={setForm.officialLogoUrl} size="lg" />
+              {setForm.collegeSealUrl && (
+                <img
+                  src={setForm.collegeSealUrl}
+                  alt="College crest preview"
+                  className="w-12 h-12 object-contain border border-slate-200 rounded-lg p-1 bg-white"
+                />
+              )}
+            </div>
+            <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#14213D] mb-1">Official NSS Logo URL</label>
+                <input
+                  type="text"
+                  value={setForm.officialLogoUrl || ''}
+                  onChange={(e) => setSetForm({ ...setForm, officialLogoUrl: e.target.value })}
+                  placeholder="/assets/aistudio/image_603871f0.png"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#14213D] mb-1">GEC Godda Seal URL</label>
+                <input
+                  type="text"
+                  value={setForm.collegeSealUrl || ''}
+                  onChange={(e) => setSetForm({ ...setForm, collegeSealUrl: e.target.value })}
+                  placeholder="/assets/aistudio/image_4b31e493.png"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+                />
+              </div>
+            </div>
           </div>
-          <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-[#14213D] mb-1">Official NSS Logo URL</label>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Title (English)</label>
               <input
                 type="text"
-                value={setForm.officialLogoUrl || ''}
-                onChange={(e) => setSetForm({ ...setForm, officialLogoUrl: e.target.value })}
-                placeholder="/assets/aistudio/image_603871f0.png"
+                value={setForm.heroTitle || ''}
+                onChange={(e) => setSetForm({ ...setForm, heroTitle: e.target.value })}
+                placeholder="Leave blank to use default dictionary title"
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#14213D] mb-1">GEC Godda Seal URL</label>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Title (Hindi)</label>
               <input
                 type="text"
-                value={setForm.collegeSealUrl || ''}
-                onChange={(e) => setSetForm({ ...setForm, collegeSealUrl: e.target.value })}
-                placeholder="/assets/aistudio/image_4b31e493.png"
+                value={setForm.heroTitleHi || ''}
+                onChange={(e) => setSetForm({ ...setForm, heroTitleHi: e.target.value })}
+                placeholder="मुख्य शीर्षक (हिंदी)"
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#14213D] mb-1">Announcement Link</label>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Subtitle (English)</label>
               <input
                 type="text"
-                value={setForm.announcementLink || ''}
-                onChange={(e) => setSetForm({ ...setForm, announcementLink: e.target.value })}
-                placeholder="/resources or /events"
+                value={setForm.heroSubtitle || ''}
+                onChange={(e) => setSetForm({ ...setForm, heroSubtitle: e.target.value })}
+                placeholder="Leave blank to use default subtitle"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Subtitle (Hindi)</label>
+              <input
+                type="text"
+                value={setForm.heroSubtitleHi || ''}
+                onChange={(e) => setSetForm({ ...setForm, heroSubtitleHi: e.target.value })}
+                placeholder="उपशीर्षक (हिंदी)"
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
               />
             </div>
           </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Title (English)</label>
-            <input
-              type="text"
-              value={setForm.heroTitle || ''}
-              onChange={(e) => setSetForm({ ...setForm, heroTitle: e.target.value })}
-              placeholder="Leave blank to use default dictionary title"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Title (Hindi)</label>
-            <input
-              type="text"
-              value={setForm.heroTitleHi || ''}
-              onChange={(e) => setSetForm({ ...setForm, heroTitleHi: e.target.value })}
-              placeholder="मुख्य शीर्षक (हिंदी)"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Subtitle (English)</label>
-            <input
-              type="text"
-              value={setForm.heroSubtitle || ''}
-              onChange={(e) => setSetForm({ ...setForm, heroSubtitle: e.target.value })}
-              placeholder="Leave blank to use default subtitle"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Homepage Hero Subtitle (Hindi)</label>
-            <input
-              type="text"
-              value={setForm.heroSubtitleHi || ''}
-              onChange={(e) => setSetForm({ ...setForm, heroSubtitleHi: e.target.value })}
-              placeholder="उपशीर्षक (हिंदी)"
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <input
-            type="text"
-            value={setForm.announcementText || ''}
-            onChange={(e) => setSetForm({ ...setForm, announcementText: e.target.value })}
-            placeholder="Announcement Bar Text (English)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <input
-            type="text"
-            value={setForm.announcementTextHi || ''}
-            onChange={(e) => setSetForm({ ...setForm, announcementTextHi: e.target.value })}
-            placeholder="Announcement Bar Text (Hindi)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-        </div>
-        <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#14213D]">
-          <input
-            type="checkbox"
-            checked={setForm.announcementActive}
-            onChange={(e) => setSetForm({ ...setForm, announcementActive: e.target.checked })}
-          />
-          Display Top Announcement Bar Publicly
-        </label>
+        </fieldset>
       </div>
 
+      {/* 2. Homepage Announcement Bar */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <h3 className="font-heading text-base font-semibold text-[#14213D]">
-          Verified Unit Statistics (Homepage)
-        </h3>
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Total Volunteers</label>
-            <input
-              type="number"
-              min={0}
-              value={statsForm.totalVolunteers}
-              onChange={(e) => setStatsForm({ ...statsForm, totalVolunteers: Number(e.target.value) })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Total Activities</label>
-            <input
-              type="number"
-              min={0}
-              value={statsForm.totalActivities}
-              onChange={(e) => setStatsForm({ ...statsForm, totalActivities: Number(e.target.value) })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Total Events</label>
-            <input
-              type="number"
-              min={0}
-              value={statsForm.totalEvents}
-              onChange={(e) => setStatsForm({ ...statsForm, totalEvents: Number(e.target.value) })}
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Outreach Initiatives</label>
-            <input
-              type="number"
-              min={0}
-              value={statsForm.communityOutreachInitiatives}
-              onChange={(e) =>
-                setStatsForm({ ...statsForm, communityOutreachInitiatives: Number(e.target.value) })
-              }
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Blood Donation Drives</label>
-            <input
-              type="number"
-              min={0}
-              value={statsForm.bloodDonationInitiatives}
-              onChange={(e) =>
-                setStatsForm({ ...statsForm, bloodDonationInitiatives: Number(e.target.value) })
-              }
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-heading text-base font-semibold text-[#14213D]">
+            Top Announcement Bar (Notices &amp; Announcements)
+          </h3>
+          {!allowNotices && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+              <Lock className="w-3 h-3" aria-hidden="true" />
+              <span>Locked</span>
+            </span>
+          )}
         </div>
+        <fieldset disabled={!allowNotices} className={!allowNotices ? 'opacity-60 space-y-4' : 'space-y-4'}>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <input
+              type="text"
+              value={setForm.announcementText || ''}
+              onChange={(e) => setSetForm({ ...setForm, announcementText: e.target.value })}
+              placeholder="Announcement Bar Text (English)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <input
+              type="text"
+              value={setForm.announcementTextHi || ''}
+              onChange={(e) => setSetForm({ ...setForm, announcementTextHi: e.target.value })}
+              placeholder="Announcement Bar Text (Hindi)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <input
+              type="text"
+              value={setForm.announcementLink || ''}
+              onChange={(e) => setSetForm({ ...setForm, announcementLink: e.target.value })}
+              placeholder="Announcement Link (/resources or /events)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#14213D]">
+            <input
+              type="checkbox"
+              checked={setForm.announcementActive}
+              onChange={(e) => setSetForm({ ...setForm, announcementActive: e.target.checked })}
+            />
+            Display Top Announcement Bar Publicly
+          </label>
+        </fieldset>
       </div>
 
+      {/* 3. Verified Unit Statistics & About Unit Copy */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <h3 className="font-heading text-base font-semibold text-[#14213D]">
-          Institutional Contact Details & Map Coordinates
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <input
-            type="text"
-            value={contactForm.officialEmail}
-            onChange={(e) => setContactForm({ ...contactForm, officialEmail: e.target.value })}
-            placeholder="Official NSS Email (e.g. nss@gecgodda.ac.in)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <input
-            type="text"
-            value={contactForm.contactPhone}
-            onChange={(e) => setContactForm({ ...contactForm, contactPhone: e.target.value })}
-            placeholder="Contact Phone"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <input
-            type="text"
-            value={contactForm.address}
-            onChange={(e) => setContactForm({ ...contactForm, address: e.target.value })}
-            placeholder="Campus Address (English)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <input
-            type="text"
-            value={contactForm.addressHi}
-            onChange={(e) => setContactForm({ ...contactForm, addressHi: e.target.value })}
-            placeholder="Campus Address (Hindi)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <input
-            type="text"
-            value={contactForm.officeHours}
-            onChange={(e) => setContactForm({ ...contactForm, officeHours: e.target.value })}
-            placeholder="Office Hours (English)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <input
-            type="text"
-            value={contactForm.officeHoursHi}
-            onChange={(e) => setContactForm({ ...contactForm, officeHoursHi: e.target.value })}
-            placeholder="Office Hours (Hindi)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <input
-            type="number"
-            step="0.0001"
-            value={contactForm.latitude}
-            onChange={(e) => setContactForm({ ...contactForm, latitude: Number(e.target.value) })}
-            placeholder="Latitude"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <input
-            type="number"
-            step="0.0001"
-            value={contactForm.longitude}
-            onChange={(e) => setContactForm({ ...contactForm, longitude: Number(e.target.value) })}
-            placeholder="Longitude"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-heading text-base font-semibold text-[#14213D]">
+            Verified Unit Statistics &amp; About Unit Copy
+          </h3>
+          {!allowObjectives && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+              <Lock className="w-3 h-3" aria-hidden="true" />
+              <span>Locked</span>
+            </span>
+          )}
         </div>
-        <div className="pt-3 border-t border-slate-100">
-          <p className="text-xs font-semibold text-[#14213D] mb-2">
-            Verified Social Links (Footer &amp; Contact Page — leave blank if none)
-          </p>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            {(['instagram', 'youtube', 'linkedin', 'x', 'facebook'] as const).map((platform) => (
+        <fieldset disabled={!allowObjectives} className={!allowObjectives ? 'opacity-60 space-y-4' : 'space-y-4'}>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Total Volunteers</label>
               <input
-                key={platform}
-                type="url"
-                value={contactForm.socialLinks?.[platform] || ''}
+                type="number"
+                min={0}
+                value={statsForm.totalVolunteers}
+                onChange={(e) => setStatsForm({ ...statsForm, totalVolunteers: Number(e.target.value) })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Total Activities</label>
+              <input
+                type="number"
+                min={0}
+                value={statsForm.totalActivities}
+                onChange={(e) => setStatsForm({ ...statsForm, totalActivities: Number(e.target.value) })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Total Events</label>
+              <input
+                type="number"
+                min={0}
+                value={statsForm.totalEvents}
+                onChange={(e) => setStatsForm({ ...statsForm, totalEvents: Number(e.target.value) })}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Outreach Initiatives</label>
+              <input
+                type="number"
+                min={0}
+                value={statsForm.communityOutreachInitiatives}
                 onChange={(e) =>
-                  setContactForm({
-                    ...contactForm,
-                    socialLinks: {
-                      ...(contactForm.socialLinks || {}),
-                      [platform]: e.target.value,
-                    },
-                  })
+                  setStatsForm({ ...statsForm, communityOutreachInitiatives: Number(e.target.value) })
                 }
-                placeholder={`${platform.charAt(0).toUpperCase() + platform.slice(1)} URL (https://...)`}
-                className="px-3 py-2 text-xs border border-slate-300 rounded-md"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
               />
-            ))}
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Blood Donation Drives</label>
+              <input
+                type="number"
+                min={0}
+                value={statsForm.bloodDonationInitiatives}
+                onChange={(e) =>
+                  setStatsForm({ ...statsForm, bloodDonationInitiatives: Number(e.target.value) })
+                }
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
           </div>
-        </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+            <textarea
+              rows={3}
+              value={setForm.aboutUnitIntro || ''}
+              onChange={(e) => setSetForm({ ...setForm, aboutUnitIntro: e.target.value })}
+              placeholder="About NSS GEC Godda Intro (English)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <textarea
+              rows={3}
+              value={setForm.aboutUnitIntroHi || ''}
+              onChange={(e) => setSetForm({ ...setForm, aboutUnitIntroHi: e.target.value })}
+              placeholder="About NSS GEC Godda Intro (Hindi)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <textarea
+              rows={2}
+              value={setForm.aboutUnitVision || ''}
+              onChange={(e) => setSetForm({ ...setForm, aboutUnitVision: e.target.value })}
+              placeholder="Unit Vision (English)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <textarea
+              rows={2}
+              value={setForm.aboutUnitVisionHi || ''}
+              onChange={(e) => setSetForm({ ...setForm, aboutUnitVisionHi: e.target.value })}
+              placeholder="Unit Vision (Hindi)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+        </fieldset>
       </div>
 
+      {/* 4. Institutional Contact Details & Map Coordinates */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-        <h3 className="font-heading text-base font-semibold text-[#14213D]">About Unit Custom Copy (Bilingual)</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <textarea
-            rows={3}
-            value={setForm.aboutUnitIntro || ''}
-            onChange={(e) => setSetForm({ ...setForm, aboutUnitIntro: e.target.value })}
-            placeholder="About NSS GEC Godda Intro (English)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <textarea
-            rows={3}
-            value={setForm.aboutUnitIntroHi || ''}
-            onChange={(e) => setSetForm({ ...setForm, aboutUnitIntroHi: e.target.value })}
-            placeholder="About NSS GEC Godda Intro (Hindi)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <textarea
-            rows={2}
-            value={setForm.aboutUnitVision || ''}
-            onChange={(e) => setSetForm({ ...setForm, aboutUnitVision: e.target.value })}
-            placeholder="Unit Vision (English)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
-          <textarea
-            rows={2}
-            value={setForm.aboutUnitVisionHi || ''}
-            onChange={(e) => setSetForm({ ...setForm, aboutUnitVisionHi: e.target.value })}
-            placeholder="Unit Vision (Hindi)"
-            className="px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-heading text-base font-semibold text-[#14213D]">
+            Institutional Contact Details &amp; Map Coordinates
+          </h3>
+          {!allowSupport && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+              <Lock className="w-3 h-3" aria-hidden="true" />
+              <span>Locked</span>
+            </span>
+          )}
         </div>
+        <fieldset disabled={!allowSupport} className={!allowSupport ? 'opacity-60 space-y-4' : 'space-y-4'}>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <input
+              type="text"
+              value={contactForm.officialEmail}
+              onChange={(e) => setContactForm({ ...contactForm, officialEmail: e.target.value })}
+              placeholder="Official NSS Email (e.g. nss@gecgodda.ac.in)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <input
+              type="text"
+              value={contactForm.contactPhone}
+              onChange={(e) => setContactForm({ ...contactForm, contactPhone: e.target.value })}
+              placeholder="Contact Phone"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <input
+              type="text"
+              value={contactForm.address}
+              onChange={(e) => setContactForm({ ...contactForm, address: e.target.value })}
+              placeholder="Campus Address (English)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <input
+              type="text"
+              value={contactForm.addressHi}
+              onChange={(e) => setContactForm({ ...contactForm, addressHi: e.target.value })}
+              placeholder="Campus Address (Hindi)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <input
+              type="text"
+              value={contactForm.officeHours}
+              onChange={(e) => setContactForm({ ...contactForm, officeHours: e.target.value })}
+              placeholder="Office Hours (English)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <input
+              type="text"
+              value={contactForm.officeHoursHi}
+              onChange={(e) => setContactForm({ ...contactForm, officeHoursHi: e.target.value })}
+              placeholder="Office Hours (Hindi)"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <input
+              type="number"
+              step="0.0001"
+              value={contactForm.latitude}
+              onChange={(e) => setContactForm({ ...contactForm, latitude: Number(e.target.value) })}
+              placeholder="Latitude"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+            <input
+              type="number"
+              step="0.0001"
+              value={contactForm.longitude}
+              onChange={(e) => setContactForm({ ...contactForm, longitude: Number(e.target.value) })}
+              placeholder="Longitude"
+              className="px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+        </fieldset>
       </div>
 
+      {/* 5. Footer Social Links & Legal Policies */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-heading text-base font-semibold text-[#14213D]">
-              Editable Legal Policies (Privacy Policy & Terms & Conditions — Bilingual)
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-heading text-base font-semibold text-[#14213D]">
+                Footer Social Links &amp; Legal Policies (Privacy Policy &amp; Terms)
+              </h3>
+              {!allowFooter && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                  <span>Locked</span>
+                </span>
+              )}
+            </div>
             <p className="text-xs text-[#6B7280]">
               Separate paragraphs using blank lines. Rendered safely without HTML injection on /privacy and /terms.
             </p>
@@ -1223,61 +1335,92 @@ export const AdminContentPanel: React.FC<{
             <label className="block text-[11px] font-semibold text-[#14213D] mb-1">Last Updated Date</label>
             <input
               type="date"
+              disabled={!allowFooter}
               value={legalForm.lastUpdated || ''}
               onChange={(e) => setLegalForm({ ...legalForm, lastUpdated: e.target.value })}
-              className="px-3 py-1.5 text-xs border border-slate-300 rounded-md"
+              className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-60"
             />
           </div>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Privacy Policy (English)</label>
-            <textarea
-              rows={6}
-              value={legalForm.privacyPolicy || ''}
-              onChange={(e) => setLegalForm({ ...legalForm, privacyPolicy: e.target.value })}
-              placeholder="Privacy Policy paragraphs in English..."
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
+
+        <fieldset disabled={!allowFooter} className={!allowFooter ? 'opacity-60 space-y-4' : 'space-y-4'}>
+          <div className="pb-3 border-b border-slate-100">
+            <p className="text-xs font-semibold text-[#14213D] mb-2">
+              Verified Social Links (Footer &amp; Contact Page — leave blank if none)
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {(['instagram', 'youtube', 'linkedin', 'x', 'facebook'] as const).map((platform) => (
+                <input
+                  key={platform}
+                  type="url"
+                  value={contactForm.socialLinks?.[platform] || ''}
+                  onChange={(e) =>
+                    setContactForm({
+                      ...contactForm,
+                      socialLinks: {
+                        ...(contactForm.socialLinks || {}),
+                        [platform]: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder={`${platform.charAt(0).toUpperCase() + platform.slice(1)} URL (https://...)`}
+                  className="px-3 py-2 text-xs border border-slate-300 rounded-md"
+                />
+              ))}
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Privacy Policy (Hindi)</label>
-            <textarea
-              rows={6}
-              value={legalForm.privacyPolicyHi || ''}
-              onChange={(e) => setLegalForm({ ...legalForm, privacyPolicyHi: e.target.value })}
-              placeholder="गोपनीयता नीति (हिंदी)..."
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Privacy Policy (English)</label>
+              <textarea
+                rows={6}
+                value={legalForm.privacyPolicy || ''}
+                onChange={(e) => setLegalForm({ ...legalForm, privacyPolicy: e.target.value })}
+                placeholder="Privacy Policy paragraphs in English..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Privacy Policy (Hindi)</label>
+              <textarea
+                rows={6}
+                value={legalForm.privacyPolicyHi || ''}
+                onChange={(e) => setLegalForm({ ...legalForm, privacyPolicyHi: e.target.value })}
+                placeholder="गोपनीयता नीति (हिंदी)..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Terms &amp; Conditions (English)</label>
+              <textarea
+                rows={6}
+                value={legalForm.termsConditions || ''}
+                onChange={(e) => setLegalForm({ ...legalForm, termsConditions: e.target.value })}
+                placeholder="Terms & Conditions paragraphs in English..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-[#14213D] mb-1">Terms &amp; Conditions (Hindi)</label>
+              <textarea
+                rows={6}
+                value={legalForm.termsConditionsHi || ''}
+                onChange={(e) => setLegalForm({ ...legalForm, termsConditionsHi: e.target.value })}
+                placeholder="नियम एवं शर्तें (हिंदी)..."
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Terms & Conditions (English)</label>
-            <textarea
-              rows={6}
-              value={legalForm.termsConditions || ''}
-              onChange={(e) => setLegalForm({ ...legalForm, termsConditions: e.target.value })}
-              placeholder="Terms & Conditions paragraphs in English..."
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#14213D] mb-1">Terms & Conditions (Hindi)</label>
-            <textarea
-              rows={6}
-              value={legalForm.termsConditionsHi || ''}
-              onChange={(e) => setLegalForm({ ...legalForm, termsConditionsHi: e.target.value })}
-              placeholder="नियम एवं शर्तें (हिंदी)..."
-              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-            />
-          </div>
-        </div>
-        <div className="flex justify-end">
+        </fieldset>
+
+        <div className="flex justify-end pt-2">
           <button
             type="submit"
-            disabled={saving}
-            className="px-6 py-2.5 bg-[#D71920] text-white text-xs font-semibold rounded-md hover:bg-[#B51218]"
+            disabled={saving || !anySettingsCardWritable}
+            className="px-6 py-2.5 bg-[#D71920] text-white text-xs font-semibold rounded-md hover:bg-[#B51218] disabled:opacity-50"
           >
-            {saving ? 'Saving CMS Content...' : 'Save All Website Content'}
+            {saving ? 'Saving CMS Content...' : 'Save Unlocked Website Content'}
           </button>
         </div>
       </div>

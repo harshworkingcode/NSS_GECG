@@ -1,4 +1,8 @@
 import crypto from 'crypto';
+import {
+  normalizeAdminPermissionOverrides,
+  type AdminPermissionOverrides,
+} from './adminPermissions.ts';
 
 export type PortalRole = 'admin' | 'superadmin';
 
@@ -17,6 +21,7 @@ export interface AdminAccountRecord {
   passcodeSalt: string;
   passcodeHash: string;
   disabled: boolean;
+  permissionOverrides?: AdminPermissionOverrides;
   createdAt: string;
   updatedAt: string;
   lastLoginAt?: string | null;
@@ -27,6 +32,7 @@ export interface PublicAdminAccountSummary {
   adminId: string;
   displayName: string;
   disabled: boolean;
+  permissionOverrides: AdminPermissionOverrides;
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;
@@ -225,21 +231,53 @@ export function toPublicAdminSummary(account: AdminAccountRecord): PublicAdminAc
     adminId: account.adminId,
     displayName: account.displayName,
     disabled: Boolean(account.disabled),
+    permissionOverrides: normalizeAdminPermissionOverrides(account.permissionOverrides),
     createdAt: account.createdAt,
     updatedAt: account.updatedAt,
     lastLoginAt: account.lastLoginAt || null,
   };
 }
 
-export function isSameOriginSafe(originHeader: string | undefined, hostHeader: string | undefined): boolean {
+export function isSameOriginSafe(
+  originHeader: string | undefined,
+  hostHeader: string | undefined,
+  forwardedHostHeader?: string | string[] | undefined,
+  appUrl?: string | undefined
+): boolean {
   if (!originHeader) return true;
-  if (!hostHeader) return false;
+  let parsedOriginHost = '';
   try {
-    const parsedOrigin = new URL(originHeader);
-    return parsedOrigin.host.toLowerCase() === hostHeader.trim().toLowerCase();
+    parsedOriginHost = new URL(originHeader).host.toLowerCase();
   } catch {
     return false;
   }
+  if (!parsedOriginHost) return false;
+
+  const allowedHosts = new Set<string>();
+  const addHosts = (raw: string | string[] | undefined) => {
+    const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    for (const entry of list) {
+      for (const part of String(entry).split(',')) {
+        const cleaned = part.trim().toLowerCase();
+        if (cleaned) allowedHosts.add(cleaned);
+      }
+    }
+  };
+
+  addHosts(hostHeader);
+  addHosts(forwardedHostHeader);
+
+  if (appUrl && appUrl.trim()) {
+    try {
+      const appHost = new URL(appUrl.trim()).host.toLowerCase();
+      if (appHost) allowedHosts.add(appHost);
+    } catch {
+      // Ignore invalid APP_URL
+    }
+  }
+
+  if (allowedHosts.size === 0) return false;
+  return allowedHosts.has(parsedOriginHost);
 }
 
 const MIME_TO_EXT: Record<string, string> = {

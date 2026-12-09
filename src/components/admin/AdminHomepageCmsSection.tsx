@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Image as ImageIcon, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Image as ImageIcon, Lock, Plus, Save, Trash2 } from 'lucide-react';
 import { saveSiteContentDoc } from '../../firebase/services';
 import type {
   CollaboratorItem,
@@ -9,6 +9,7 @@ import type {
   ProfessorMessageItem,
   VoiceContributorType,
 } from '../../types/nss';
+import type { AdminPermissionMap } from '../../utils/adminPermissions';
 import { isSafeUrl } from '../../utils/validation';
 import { reorderListItem } from '../../utils/homepage';
 import { AdminImageField } from './AdminImageField';
@@ -19,6 +20,7 @@ interface AdminHomepageCmsSectionProps {
   collaborators: CollaboratorItem[];
   professorMessages: ProfessorMessageItem[];
   updatedByUid: string;
+  permissions?: AdminPermissionMap;
   onRefreshSiteContent: () => Promise<void>;
   onFeedback: (msg: string, isError?: boolean) => void;
 }
@@ -46,9 +48,12 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
   collaborators,
   professorMessages,
   updatedByUid,
+  permissions,
   onRefreshSiteContent,
   onFeedback,
 }) => {
+  const heroLocked = permissions ? !permissions.hero_banner : false;
+  const objectivesLocked = permissions ? !permissions.objectives : false;
   const [slides, setSlides] = useState<HeroSlideItem[]>(heroSlides);
   const [objList, setObjList] = useState<NssObjectiveItem[]>(objectives);
   const [collabList, setCollabList] = useState<CollaboratorItem[]>(collaborators);
@@ -182,16 +187,24 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-heading text-base font-semibold text-[#14213D]">
-              Homepage Hero Image Slider (Clean Photos Only)
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-heading text-base font-semibold text-[#14213D]">
+                Homepage Hero Image Slider (Clean Photos Only)
+              </h3>
+              {heroLocked && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                  <span>Locked</span>
+                </span>
+              )}
+            </div>
             <p className="text-xs text-[#6B7280] mt-0.5">
               Upload or link authentic campus buildings and NSS group photographs. Alt text is used strictly for accessibility; no text is overlaid on hero photos.
             </p>
           </div>
           <button
             type="button"
-            disabled={savingKey === 'heroSlides'}
+            disabled={heroLocked || savingKey === 'heroSlides'}
             onClick={() => void saveSlides(slides)}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#D71920] text-white text-xs font-semibold rounded-md hover:bg-[#B51218] disabled:opacity-50"
           >
@@ -200,6 +213,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
           </button>
         </div>
 
+        <fieldset disabled={heroLocked} className={heroLocked ? 'opacity-60 space-y-4' : 'space-y-4'}>
         <div className="space-y-3">
           {slides.map((slide, idx) => (
             <div
@@ -358,22 +372,31 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
             <Plus className="w-3.5 h-3.5" /> Add Slide
           </button>
         </div>
+        </fieldset>
       </div>
 
       {/* 2. OUR OBJECTIVES MANAGER */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-heading text-base font-semibold text-[#14213D]">
-              Our Objectives Section (Bilingual & Illustrations)
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-heading text-base font-semibold text-[#14213D]">
+                Our Objectives Section (Bilingual & Illustrations)
+              </h3>
+              {objectivesLocked && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                  <span>Locked</span>
+                </span>
+              )}
+            </div>
             <p className="text-xs text-[#6B7280]">
               Leave Illustration URL blank to use the built-in editorial vector illustration for each NSS objective.
             </p>
           </div>
           <button
             type="button"
-            disabled={savingKey === 'objectives'}
+            disabled={objectivesLocked || savingKey === 'objectives'}
             onClick={() => void saveObjectives(objList)}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#D71920] text-white text-xs font-semibold rounded-md hover:bg-[#B51218] disabled:opacity-50"
           >
@@ -382,6 +405,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
           </button>
         </div>
 
+        <fieldset disabled={objectivesLocked} className={objectivesLocked ? 'opacity-60 space-y-4' : 'space-y-4'}>
         <div className="space-y-3">
           {objList.map((obj, idx) => (
             <div key={obj.id} className="border border-slate-200 rounded-lg p-3.5 space-y-2 bg-[#F3F5F7]/40">
@@ -480,7 +504,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
                       prev.map((o) => (o.id === obj.id ? { ...o, imageUrl: url } : o))
                     )
                   }
-                  section="branding"
+                  section="objectives"
                   placeholder="Optional Custom Illustration URL"
                   compact
                   onFeedback={onFeedback}
@@ -556,22 +580,31 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
             </button>
           </div>
         </div>
+        </fieldset>
       </div>
 
       {/* 3. COLLABORATORS MANAGER */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-heading text-base font-semibold text-[#14213D]">
-              Our Collaborators (Verified Partners Only)
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-heading text-base font-semibold text-[#14213D]">
+                Our Collaborators (Verified Partners Only)
+              </h3>
+              {objectivesLocked && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                  <span>Locked</span>
+                </span>
+              )}
+            </div>
             <p className="text-xs text-[#6B7280]">
               Add verified collaborating institutions, blood banks, or civic partners. Rendered on a clean white homepage band preserving logo aspect ratio.
             </p>
           </div>
           <button
             type="button"
-            disabled={savingKey === 'collaborators'}
+            disabled={objectivesLocked || savingKey === 'collaborators'}
             onClick={() => void saveCollaborators(collabList)}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#D71920] text-white text-xs font-semibold rounded-md hover:bg-[#B51218] disabled:opacity-50"
           >
@@ -579,6 +612,8 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
             <span>{savingKey === 'collaborators' ? 'Saving...' : 'Save Collaborators'}</span>
           </button>
         </div>
+
+        <fieldset disabled={objectivesLocked} className={objectivesLocked ? 'opacity-60 space-y-4' : 'space-y-4'}>
 
         {collabList.length > 0 && (
           <div className="space-y-2">
@@ -645,7 +680,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
           <AdminImageField
             value={newCollab.logoUrl}
             onChange={(url) => setNewCollab({ ...newCollab, logoUrl: url })}
-            section="branding"
+            section="objectives"
             placeholder="Logo Image URL or Upload *"
             compact
             onFeedback={onFeedback}
@@ -701,22 +736,31 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
             </button>
           </div>
         </div>
+        </fieldset>
       </div>
 
       {/* 4. VOICES OF NSS GEC GODDA CAROUSEL MANAGER (CONSENT REQUIRED) */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-heading text-base font-semibold text-[#14213D]">
-              Voices of NSS GEC Godda Carousel (Consent Required)
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-heading text-base font-semibold text-[#14213D]">
+                Voices of NSS GEC Godda Carousel (Consent Required)
+              </h3>
+              {objectivesLocked && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                  <span>Locked</span>
+                </span>
+              )}
+            </div>
             <p className="text-xs text-[#6B7280]">
               Displayed immediately after Our Collaborators. Only entries with both Published and Consent Confirmed enabled are shown publicly.
             </p>
           </div>
           <button
             type="button"
-            disabled={savingKey === 'professorMessages'}
+            disabled={objectivesLocked || savingKey === 'professorMessages'}
             onClick={() => void saveVoices(voiceList)}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#D71920] text-white text-xs font-semibold rounded-md hover:bg-[#B51218] disabled:opacity-50"
           >
@@ -724,6 +768,8 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
             <span>{savingKey === 'professorMessages' ? 'Saving...' : 'Save Voices'}</span>
           </button>
         </div>
+
+        <fieldset disabled={objectivesLocked} className={objectivesLocked ? 'opacity-60 space-y-4' : 'space-y-4'}>
 
         {voiceList.length > 0 && (
           <div className="space-y-3">
@@ -837,7 +883,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
           <AdminImageField
             value={newVoice.photoUrl}
             onChange={(url) => setNewVoice({ ...newVoice, photoUrl: url })}
-            section="team"
+            section="objectives"
             placeholder="Portrait Photo URL or Upload (Optional)"
             compact
             onFeedback={onFeedback}
@@ -918,6 +964,7 @@ export const AdminHomepageCmsSection: React.FC<AdminHomepageCmsSectionProps> = (
             </button>
           </div>
         </div>
+        </fieldset>
       </div>
     </div>
   );

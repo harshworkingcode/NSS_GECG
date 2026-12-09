@@ -19,6 +19,17 @@ import {
   type AdminAccountRecord,
   type SuperadminSetupRecord,
 } from './rbacAuth.ts';
+import {
+  ADMIN_PERMISSION_DEFINITIONS,
+  DEFAULT_ADMIN_PERMISSIONS,
+  findBlockedPermissionForContactInfoUpdate,
+  findBlockedPermissionForSettingsUpdate,
+  normalizeAdminPermissionMap,
+  normalizeAdminPermissionOverrides,
+  resolveEffectiveAdminPermissions,
+  resolvePermissionKeyForCollection,
+  resolvePermissionKeyForSiteContentDoc,
+} from './adminPermissions.ts';
 
 test('normalizeAdminId and isValidAdminId enforce institutional ID constraints', () => {
   assert.equal(normalizeAdminId('  nss-coord-01 '), 'NSS-COORD-01');
@@ -219,10 +230,128 @@ test('isSameOriginSafe, isValidEmail, timingSafeStringEqual, and resolveSafeUplo
 
   assert.equal(isSameOriginSafe('https://example.com', 'example.com'), true);
   assert.equal(isSameOriginSafe('https://evil.com', 'example.com'), false);
+  assert.equal(
+    isSameOriginSafe(
+      'https://ais-dev-preview.asia-southeast1.run.app',
+      'localhost:3000',
+      'ais-dev-preview.asia-southeast1.run.app'
+    ),
+    true
+  );
+  assert.equal(
+    isSameOriginSafe(
+      'https://ais-dev-preview.asia-southeast1.run.app',
+      '127.0.0.1:3000',
+      undefined,
+      'https://ais-dev-preview.asia-southeast1.run.app'
+    ),
+    true
+  );
+  assert.equal(
+    isSameOriginSafe(
+      'https://evil.com',
+      'localhost:3000',
+      'ais-dev-preview.asia-southeast1.run.app',
+      'https://ais-dev-preview.asia-southeast1.run.app'
+    ),
+    false
+  );
   assert.equal(isSameOriginSafe(undefined, 'example.com'), true);
 
   assert.match(resolveSafeUploadFilename('image/jpeg') || '', /^nss_\d+_[a-f0-9]+\.jpg$/);
   assert.match(resolveSafeUploadFilename('application/pdf') || '', /^nss_\d+_[a-f0-9]+\.pdf$/);
   assert.equal(resolveSafeUploadFilename('text/html'), null);
   assert.equal(resolveSafeUploadFilename('image/svg+xml'), null);
+});
+
+test('admin permission definitions cover all 10 modules and resolve global + per-admin overrides cleanly', () => {
+  assert.equal(ADMIN_PERMISSION_DEFINITIONS.length, 10);
+  const defaults = normalizeAdminPermissionMap(null);
+  assert.deepEqual(defaults, DEFAULT_ADMIN_PERMISSIONS);
+
+  const global = normalizeAdminPermissionMap({
+    notices: false,
+    gallery: false,
+    merchandise: true,
+    unknownKey: false,
+  });
+  assert.equal(global.notices, false);
+  assert.equal(global.gallery, false);
+  assert.equal(global.merchandise, true);
+  assert.equal(global.hero_banner, true);
+
+  const overrides = normalizeAdminPermissionOverrides({
+    gallery: true,
+    volunteers_hours: false,
+    bogus: false,
+  });
+  assert.deepEqual(overrides, { gallery: true, volunteers_hours: false });
+
+  const effective = resolveEffectiveAdminPermissions(global, overrides);
+  assert.equal(effective.notices, false);
+  assert.equal(effective.gallery, true);
+  assert.equal(effective.volunteers_hours, false);
+  assert.equal(effective.certificates, true);
+});
+
+test('collection and siteContent permission resolvers block disabled fields and allow permitted fields', () => {
+  assert.equal(resolvePermissionKeyForCollection('notices'), 'notices');
+  assert.equal(resolvePermissionKeyForCollection('galleryAlbums'), 'gallery');
+  assert.equal(resolvePermissionKeyForCollection('activities'), 'activities_events');
+  assert.equal(resolvePermissionKeyForCollection('volunteers'), 'volunteers_hours');
+  assert.equal(resolvePermissionKeyForCollection('certificates'), 'certificates');
+  assert.equal(resolvePermissionKeyForCollection('merchandiseProducts'), 'merchandise');
+  assert.equal(resolvePermissionKeyForCollection('bloodDonors'), 'support_contact');
+  assert.equal(resolvePermissionKeyForCollection('achievements'), 'objectives');
+  assert.equal(resolvePermissionKeyForCollection('admins'), null);
+
+  assert.equal(resolvePermissionKeyForSiteContentDoc('heroSlides'), 'hero_banner');
+  assert.equal(resolvePermissionKeyForSiteContentDoc('legal'), 'footer_navigation');
+  assert.equal(resolvePermissionKeyForSiteContentDoc('settings'), 'composite_settings');
+  assert.equal(resolvePermissionKeyForSiteContentDoc('contactInfo'), 'composite_contactInfo');
+
+  const permsOnlyNotices = {
+    ...DEFAULT_ADMIN_PERMISSIONS,
+    hero_banner: false,
+    objectives: false,
+    notices: true,
+  };
+  assert.equal(
+    findBlockedPermissionForSettingsUpdate(
+      { heroTitle: 'Old', announcementText: 'A' },
+      { heroTitle: 'Old', announcementText: 'Updated Announcement' },
+      permsOnlyNotices
+    ),
+    null
+  );
+  assert.equal(
+    findBlockedPermissionForSettingsUpdate(
+      { heroTitle: 'Old', announcementText: 'A' },
+      { heroTitle: 'Changed Hero Title', announcementText: 'Updated Announcement' },
+      permsOnlyNotices
+    ),
+    'hero_banner'
+  );
+
+  const permsOnlySupport = {
+    ...DEFAULT_ADMIN_PERMISSIONS,
+    support_contact: true,
+    footer_navigation: false,
+  };
+  assert.equal(
+    findBlockedPermissionForContactInfoUpdate(
+      { officialEmail: 'old@gecgodda.ac.in', socialLinks: { instagram: 'https://ig.com/a' } },
+      { officialEmail: 'new@gecgodda.ac.in', socialLinks: { instagram: 'https://ig.com/a' } },
+      permsOnlySupport
+    ),
+    null
+  );
+  assert.equal(
+    findBlockedPermissionForContactInfoUpdate(
+      { officialEmail: 'old@gecgodda.ac.in', socialLinks: { instagram: 'https://ig.com/a' } },
+      { officialEmail: 'old@gecgodda.ac.in', socialLinks: { instagram: 'https://ig.com/hacked' } },
+      permsOnlySupport
+    ),
+    'footer_navigation'
+  );
 });

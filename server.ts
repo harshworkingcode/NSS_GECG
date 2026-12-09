@@ -41,6 +41,20 @@ import {
   normalizeVolunteerIdInput,
 } from './src/utils/validation.ts';
 import {
+  DEFAULT_ADMIN_PERMISSIONS,
+  findBlockedPermissionForContactInfoUpdate,
+  findBlockedPermissionForSettingsUpdate,
+  getPermissionLabel,
+  normalizeAdminPermissionMap,
+  normalizeAdminPermissionOverrides,
+  resolveEffectiveAdminPermissions,
+  resolvePermissionKeyForCollection,
+  resolvePermissionKeyForSiteContentDoc,
+  resolvePermissionKeyForUploadSection,
+  type AdminPermissionKey,
+  type AdminPermissionMap,
+} from './src/utils/adminPermissions.ts';
+import {
   authorizeRoleAccess,
   hashSecretScrypt,
   isSameOriginSafe,
@@ -597,10 +611,19 @@ function requirePortalRoles(
   allowedRoles: readonly PortalRole[]
 ): VerifiedPortalSession | null {
   res.setHeader('Cache-Control', 'no-store');
+  const hasBearer = Boolean(extractBearerToken(req));
+  const hasCustomPortalHeader = req.headers['x-nss-portal'] === '1';
   if (
+    !hasBearer &&
+    !hasCustomPortalHeader &&
     req.method !== 'GET' &&
     req.method !== 'HEAD' &&
-    !isSameOriginSafe(req.headers.origin, req.headers.host)
+    !isSameOriginSafe(
+      req.headers.origin,
+      req.headers.host,
+      req.headers['x-forwarded-host'],
+      process.env.APP_URL
+    )
   ) {
     res.status(403).json({ error: 'Cross-origin mutation blocked.' });
     return null;
@@ -630,6 +653,40 @@ function requireAdminOrSuperadmin(
   res: express.Response
 ): VerifiedPortalSession | null {
   return requirePortalRoles(req, res, ['admin', 'superadmin']);
+}
+
+function resolveSessionEffectivePermissions(
+  session: VerifiedPortalSession
+): AdminPermissionMap {
+  if (session.role === 'superadmin') {
+    return { ...DEFAULT_ADMIN_PERMISSIONS };
+  }
+  const acc = storeMgr.rbacConfig.adminAccounts.find(
+    (a) =>
+      (session.adminRecordId && a.id === session.adminRecordId) ||
+      normalizeAdminId(a.adminId) === normalizeAdminId(session.subject)
+  );
+  return resolveEffectiveAdminPermissions(
+    storeMgr.rbacConfig.adminPermissions,
+    acc?.permissionOverrides
+  );
+}
+
+function requireAdminSectionPermission(
+  session: VerifiedPortalSession,
+  res: express.Response,
+  permissionKey: AdminPermissionKey
+): boolean {
+  if (session.role === 'superadmin') return true;
+  const perms = resolveSessionEffectivePermissions(session);
+  if (!perms[permissionKey]) {
+    res.status(403).json({
+      error: `Access denied: "${getPermissionLabel(permissionKey)}" editing is disabled for your Admin account.`,
+      lockedPermission: permissionKey,
+    });
+    return false;
+  }
+  return true;
 }
 
 function resolveRazorpayCredentials(): {
@@ -842,10 +899,6 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-store');
     const portalSession = extractPortalSession(req);
     if (portalSession) {
-      if (portalSession.role !== 'superadmin') {
-        res.status(403).json({ error: 'Superadmin privileges required for analytics details.' });
-        return;
-      }
       const summary = buildVisitorAnalyticsSummary(visitorAnalyticsState);
       res.json({
         totalVisits: summary.totalVisits,
@@ -854,7 +907,7 @@ async function startServer() {
         todayUniqueVisitors: summary.todayUniqueVisitors,
         last7DaysVisits: summary.last7DaysVisits,
         lastVisitAt: summary.lastVisitAt,
-        role: 'super_admin',
+        role: portalSession.role === 'superadmin' ? 'super_admin' : 'admin',
         dailySeries: summary.dailySeries,
         metricDefinitions: {
           totalVisits:
@@ -1285,6 +1338,7 @@ async function startServer() {
       role: session.role,
       subject: session.subject,
       displayName: session.displayName || session.subject,
+      permissions: resolveSessionEffectivePermissions(session),
       expiresAt: session.expiresAt,
     });
   });
@@ -1304,12 +1358,8 @@ async function startServer() {
     });
   });
 
-  app.post('/api/admin/auth/login', async (req, res) => {
+  const handleAdminLogin: express.RequestHandler = async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isSameOriginSafe(req.headers.origin, req.headers.host)) {
-      res.status(403).json({ error: 'Cross-origin request blocked.' });
-      return;
-    }
     const clientIp = resolveClientIp(req);
     const rateDecision = limiter.checkAndRecord(`admin_portal_login:${clientIp}`, 10, 15 * 60 * 1000);
     if (!rateDecision.allowed) {
@@ -1361,10 +1411,16 @@ async function startServer() {
       role: 'admin',
       subject: account.adminId,
       displayName: account.displayName,
+      permissions: resolveEffectiveAdminPermissions(
+        storeMgr.rbacConfig.adminPermissions,
+        account.permissionOverrides
+      ),
       token: issued.token,
       expiresAt: issued.expiresAt,
     });
-  });
+  };
+  app.post('/api/admin/login', handleAdminLogin);
+  app.post('/api/admin/auth/login', handleAdminLogin);
 
   app.get('/api/superadmin/auth/status', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -1375,12 +1431,8 @@ async function startServer() {
     });
   });
 
-  app.post('/api/superadmin/auth/setup', async (req, res) => {
+  const handleSuperadminSetup: express.RequestHandler = async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isSameOriginSafe(req.headers.origin, req.headers.host)) {
-      res.status(403).json({ error: 'Cross-origin request blocked.' });
-      return;
-    }
     const clientIp = resolveClientIp(req);
     const rateDecision = limiter.checkAndRecord(`superadmin_setup:${clientIp}`, 10, 15 * 60 * 1000);
     if (!rateDecision.allowed) {
@@ -1442,14 +1494,12 @@ async function startServer() {
       expiresAt: issued.expiresAt,
       source: 'setup',
     });
-  });
+  };
+  app.post('/api/superadmin/setup', handleSuperadminSetup);
+  app.post('/api/superadmin/auth/setup', handleSuperadminSetup);
 
-  app.post('/api/superadmin/auth/login', (req, res) => {
+  const handleSuperadminLogin: express.RequestHandler = (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!isSameOriginSafe(req.headers.origin, req.headers.host)) {
-      res.status(403).json({ error: 'Cross-origin request blocked.' });
-      return;
-    }
     const clientIp = resolveClientIp(req);
     const rateDecision = limiter.checkAndRecord(`superadmin_login:${clientIp}`, 10, 15 * 60 * 1000);
     if (!rateDecision.allowed) {
@@ -1504,7 +1554,9 @@ async function startServer() {
       expiresAt: issued.expiresAt,
       source: policy.source,
     });
-  });
+  };
+  app.post('/api/superadmin/login', handleSuperadminLogin);
+  app.post('/api/superadmin/auth/login', handleSuperadminLogin);
 
   // ============================================================================
   // SUPERADMIN-ONLY ENDPOINTS (/api/superadmin/*) — STRICTLY BLOCKED FOR ADMIN ROLE (403)
@@ -1587,6 +1639,7 @@ async function startServer() {
       displayName?: unknown;
       passcode?: unknown;
       disabled?: unknown;
+      permissionOverrides?: unknown;
     };
 
     let nextAdminId = existing.adminId;
@@ -1631,6 +1684,10 @@ async function startServer() {
 
     const nextDisabled =
       typeof body.disabled === 'boolean' ? body.disabled : existing.disabled;
+    const nextOverrides =
+      body.permissionOverrides !== undefined
+        ? normalizeAdminPermissionOverrides(body.permissionOverrides)
+        : existing.permissionOverrides;
 
     const updated: AdminAccountRecord = {
       ...existing,
@@ -1639,6 +1696,7 @@ async function startServer() {
       passcodeSalt: nextSalt,
       passcodeHash: nextHash,
       disabled: nextDisabled,
+      permissionOverrides: nextOverrides,
       updatedAt: new Date().toISOString(),
     };
     storeMgr.rbacConfig.adminAccounts[idx] = updated;
@@ -1662,6 +1720,50 @@ async function startServer() {
     }
     await storeMgr.persistRbac();
     res.json({ deletedId: id });
+  });
+
+  app.get('/api/superadmin/permissions', (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    res.json({
+      globalPermissions: normalizeAdminPermissionMap(
+        storeMgr.rbacConfig.adminPermissions,
+        DEFAULT_ADMIN_PERMISSIONS
+      ),
+      accounts: storeMgr.rbacConfig.adminAccounts.map(toPublicAdminSummary),
+    });
+  });
+
+  app.put('/api/superadmin/permissions', async (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      globalPermissions?: unknown;
+      accountOverrides?: Record<string, unknown>;
+    };
+
+    if (body.globalPermissions && typeof body.globalPermissions === 'object') {
+      storeMgr.rbacConfig.adminPermissions = normalizeAdminPermissionMap(
+        body.globalPermissions,
+        storeMgr.rbacConfig.adminPermissions
+      );
+    }
+
+    if (body.accountOverrides && typeof body.accountOverrides === 'object') {
+      const nowIso = new Date().toISOString();
+      storeMgr.rbacConfig.adminAccounts = storeMgr.rbacConfig.adminAccounts.map((acc) => {
+        if (!(acc.id in body.accountOverrides!)) return acc;
+        return {
+          ...acc,
+          permissionOverrides: normalizeAdminPermissionOverrides(body.accountOverrides![acc.id]),
+          updatedAt: nowIso,
+        };
+      });
+    }
+
+    await storeMgr.persistRbac();
+    res.json({
+      globalPermissions: storeMgr.rbacConfig.adminPermissions,
+      accounts: storeMgr.rbacConfig.adminAccounts.map(toPublicAdminSummary),
+    });
   });
 
   app.get('/api/superadmin/cms/overview', (req, res) => {
@@ -1813,15 +1915,205 @@ async function startServer() {
   });
 
   // ============================================================================
-  // RESTRICTED ADMIN ENDPOINTS (/api/admin/* — Hours, Gallery, Routine Activities/Events ONLY)
+  // ADMIN WORKSPACE ENDPOINTS (/api/admin/* — Expanded Modules + Granular RBAC)
+  // Superadmin retains full access; Admins are strictly enforced against permissions &
+  // always blocked (403) from Admin management, Superadmin credentials, and Razorpay secrets.
   // ============================================================================
 
+  app.get('/api/admin/permissions', (req, res) => {
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session) return;
+    res.json({
+      role: session.role,
+      permissions: resolveSessionEffectivePermissions(session),
+    });
+  });
+
+  app.get('/api/admin/cms/overview', (req, res) => {
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session) return;
+    res.json({
+      siteContent: storeMgr.cmsStore.siteContent,
+      collections: storeMgr.cmsStore.collections,
+      deletedIds: storeMgr.cmsStore.deletedIds,
+      permissions: resolveSessionEffectivePermissions(session),
+      analytics: buildVisitorAnalyticsSummary(visitorAnalyticsState),
+      updatedAt: storeMgr.cmsStore.updatedAt,
+    });
+  });
+
+  app.put('/api/admin/cms/site-content/:docKey', async (req, res) => {
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session) return;
+    const docKey = String(req.params.docKey || '').trim();
+    if (!ALLOWED_SITE_CONTENT_KEYS.has(docKey)) {
+      res.status(400).json({ error: 'Invalid site content key.' });
+      return;
+    }
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      data?: Record<string, unknown>;
+    };
+    if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data)) {
+      res.status(400).json({ error: 'Expected object payload under "data".' });
+      return;
+    }
+
+    let nextDataToStore: Record<string, unknown> = body.data;
+
+    if (session.role === 'admin') {
+      const perms = resolveSessionEffectivePermissions(session);
+      const targetPerm = resolvePermissionKeyForSiteContentDoc(docKey);
+      if (!targetPerm) {
+        res.status(403).json({ error: 'Access denied for this website setting.' });
+        return;
+      }
+      if (targetPerm === 'composite_settings') {
+        const existingSettings = storeMgr.cmsStore.siteContent.settings || {};
+        const blocked = findBlockedPermissionForSettingsUpdate(
+          existingSettings,
+          body.data,
+          perms
+        );
+        if (blocked) {
+          res.status(403).json({
+            error: `Access denied: "${getPermissionLabel(blocked)}" editing is disabled for your Admin account.`,
+            lockedPermission: blocked,
+          });
+          return;
+        }
+        nextDataToStore = { ...existingSettings, ...body.data };
+      } else if (targetPerm === 'composite_contactInfo') {
+        const existingContact = storeMgr.cmsStore.siteContent.contactInfo || {};
+        const blocked = findBlockedPermissionForContactInfoUpdate(
+          existingContact,
+          body.data,
+          perms
+        );
+        if (blocked) {
+          res.status(403).json({
+            error: `Access denied: "${getPermissionLabel(blocked)}" editing is disabled for your Admin account.`,
+            lockedPermission: blocked,
+          });
+          return;
+        }
+        nextDataToStore = { ...existingContact, ...body.data };
+      } else {
+        if (!requireAdminSectionPermission(session, res, targetPerm)) return;
+      }
+    }
+
+    storeMgr.cmsStore.siteContent[docKey] = nextDataToStore;
+    await storeMgr.persistCms();
+    res.json({ docKey, data: nextDataToStore, updatedAt: storeMgr.cmsStore.updatedAt });
+  });
+
+  app.post('/api/admin/cms/:collection', async (req, res) => {
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session) return;
+    const collectionName = String(req.params.collection || '').trim();
+    if (collectionName === 'admins') {
+      res.status(403).json({
+        error: 'Access denied: Admin and Superadmin account records can only be managed in /superadmin.',
+      });
+      return;
+    }
+    if (!ALL_CMS_COLLECTIONS.has(collectionName)) {
+      res.status(400).json({ error: 'Unsupported CMS collection.' });
+      return;
+    }
+    const permKey = resolvePermissionKeyForCollection(collectionName);
+    if (session.role === 'admin') {
+      if (!permKey || !requireAdminSectionPermission(session, res, permKey)) return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const explicitId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : null;
+    const item = storeMgr.upsertCollectionItem(collectionName, explicitId, body);
+    await storeMgr.persistCms();
+    res.json({ item, items: storeMgr.cmsStore.collections[collectionName] });
+  });
+
+  app.put('/api/admin/cms/:collection/:id', async (req, res) => {
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session) return;
+    const collectionName = String(req.params.collection || '').trim();
+    const id = String(req.params.id || '').trim();
+    if (collectionName === 'admins') {
+      res.status(403).json({
+        error: 'Access denied: Admin and Superadmin account records can only be managed in /superadmin.',
+      });
+      return;
+    }
+    if (!ALL_CMS_COLLECTIONS.has(collectionName) || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid collection or record ID.' });
+      return;
+    }
+    const permKey = resolvePermissionKeyForCollection(collectionName);
+    if (session.role === 'admin') {
+      if (!permKey || !requireAdminSectionPermission(session, res, permKey)) return;
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const item = storeMgr.upsertCollectionItem(collectionName, id, body);
+    await storeMgr.persistCms();
+    res.json({ item, items: storeMgr.cmsStore.collections[collectionName] });
+  });
+
+  app.delete('/api/admin/cms/:collection/:id', async (req, res) => {
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session) return;
+    const collectionName = String(req.params.collection || '').trim();
+    const id = String(req.params.id || '').trim();
+    if (collectionName === 'admins') {
+      res.status(403).json({
+        error: 'Access denied: Admin and Superadmin account records can only be managed in /superadmin.',
+      });
+      return;
+    }
+    if (!ALL_CMS_COLLECTIONS.has(collectionName) || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid collection or record ID.' });
+      return;
+    }
+    const permKey = resolvePermissionKeyForCollection(collectionName);
+    if (session.role === 'admin') {
+      if (!permKey || !requireAdminSectionPermission(session, res, permKey)) return;
+    }
+
+    storeMgr.deleteCollectionItem(collectionName, id);
+    await storeMgr.persistCms();
+    res.json({ deletedId: id, items: storeMgr.cmsStore.collections[collectionName] });
+  });
+
   app.post('/api/admin/upload', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       mimeType?: string;
       dataBase64?: string;
+      section?: string;
     };
+    if (session.role === 'admin') {
+      const requestedPerm = resolvePermissionKeyForUploadSection(body.section || '');
+      if (requestedPerm) {
+        if (!requireAdminSectionPermission(session, res, requestedPerm)) return;
+      } else {
+        const perms = resolveSessionEffectivePermissions(session);
+        const anyMediaAllowed =
+          perms.gallery ||
+          perms.activities_events ||
+          perms.notices ||
+          perms.hero_banner ||
+          perms.objectives ||
+          perms.merchandise ||
+          perms.certificates ||
+          perms.support_contact;
+        if (!anyMediaAllowed) {
+          res.status(403).json({ error: 'Access denied: media uploads are disabled for your Admin account.' });
+          return;
+        }
+      }
+    }
+
     const mimeType = String(body.mimeType || '');
     const filename = resolveSafeUploadFilename(mimeType);
     if (!filename) {
@@ -1849,7 +2141,8 @@ async function startServer() {
   });
 
   app.post('/api/admin/gallery/albums', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'gallery')) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const album = storeMgr.upsertCollectionItem('galleryAlbums', null, body);
     await storeMgr.persistCms();
@@ -1857,7 +2150,8 @@ async function startServer() {
   });
 
   app.put('/api/admin/gallery/albums/:id', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'gallery')) return;
     const id = String(req.params.id || '').trim();
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const album = storeMgr.upsertCollectionItem('galleryAlbums', id, body);
@@ -1866,7 +2160,8 @@ async function startServer() {
   });
 
   app.delete('/api/admin/gallery/albums/:id', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'gallery')) return;
     const id = String(req.params.id || '').trim();
     storeMgr.deleteCollectionItem('galleryAlbums', id);
     await storeMgr.persistCms();
@@ -1874,7 +2169,8 @@ async function startServer() {
   });
 
   app.post('/api/admin/gallery/items', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'gallery')) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const item = storeMgr.upsertCollectionItem('galleryItems', null, body);
     await storeMgr.persistCms();
@@ -1882,7 +2178,8 @@ async function startServer() {
   });
 
   app.delete('/api/admin/gallery/items/:id', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'gallery')) return;
     const id = String(req.params.id || '').trim();
     storeMgr.deleteCollectionItem('galleryItems', id);
     await storeMgr.persistCms();
@@ -1900,7 +2197,8 @@ async function startServer() {
   });
 
   app.post('/api/admin/activities', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'activities_events')) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const activity = storeMgr.upsertCollectionItem('activities', null, body);
     await storeMgr.persistCms();
@@ -1908,7 +2206,8 @@ async function startServer() {
   });
 
   app.put('/api/admin/activities/:id', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'activities_events')) return;
     const id = String(req.params.id || '').trim();
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const activity = storeMgr.upsertCollectionItem('activities', id, body);
@@ -1917,7 +2216,8 @@ async function startServer() {
   });
 
   app.delete('/api/admin/activities/:id', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'activities_events')) return;
     const id = String(req.params.id || '').trim();
     storeMgr.deleteCollectionItem('activities', id);
     await storeMgr.persistCms();
@@ -1925,7 +2225,8 @@ async function startServer() {
   });
 
   app.post('/api/admin/events', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'activities_events')) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const event = storeMgr.upsertCollectionItem('events', null, body);
     await storeMgr.persistCms();
@@ -1933,7 +2234,8 @@ async function startServer() {
   });
 
   app.put('/api/admin/events/:id', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'activities_events')) return;
     const id = String(req.params.id || '').trim();
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const event = storeMgr.upsertCollectionItem('events', id, body);
@@ -1942,7 +2244,8 @@ async function startServer() {
   });
 
   app.delete('/api/admin/events/:id', async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'activities_events')) return;
     const id = String(req.params.id || '').trim();
     storeMgr.deleteCollectionItem('events', id);
     await storeMgr.persistCms();
@@ -1965,7 +2268,8 @@ async function startServer() {
   app.get('/api/coordinator/hours', handleGetHours);
 
   const handleImportHours: express.RequestHandler = async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'volunteers_hours')) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       rows?: unknown[];
       mode?: 'merge' | 'replace';
@@ -2053,7 +2357,8 @@ async function startServer() {
   app.post('/api/coordinator/hours/import', handleImportHours);
 
   const handleAddHoursEntry: express.RequestHandler = async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'volunteers_hours')) return;
     const check = validateCoordinatorRowInput(
       (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
     );
@@ -2084,7 +2389,8 @@ async function startServer() {
   app.post('/api/coordinator/hours/entry', handleAddHoursEntry);
 
   const handleUpdateHoursEntry: express.RequestHandler = async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'volunteers_hours')) return;
     const entryId = String(req.params.id || '').trim();
     const idx = coordinatorHoursStore.entries.findIndex((e) => e.id === entryId);
     if (idx === -1) {
@@ -2121,7 +2427,8 @@ async function startServer() {
   app.put('/api/coordinator/hours/entry/:id', handleUpdateHoursEntry);
 
   const handleDeleteHoursEntry: express.RequestHandler = async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'volunteers_hours')) return;
     const entryId = String(req.params.id || '').trim();
     const beforeLen = coordinatorHoursStore.entries.length;
     coordinatorHoursStore.entries = coordinatorHoursStore.entries.filter((e) => e.id !== entryId);
@@ -2145,7 +2452,8 @@ async function startServer() {
   app.delete('/api/coordinator/hours/entry/:id', handleDeleteHoursEntry);
 
   const handleUpdateHoursVolunteer: express.RequestHandler = async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'volunteers_hours')) return;
     const targetVid = normalizeVolunteerIdInput(req.params.volunteerId || '');
     if (!targetVid || !isValidVolunteerLookupId(targetVid)) {
       res.status(400).json({ error: 'Invalid Volunteer ID.' });
@@ -2207,7 +2515,8 @@ async function startServer() {
   app.put('/api/coordinator/hours/volunteer/:volunteerId', handleUpdateHoursVolunteer);
 
   const handleDeleteHoursVolunteer: express.RequestHandler = async (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+    const session = requireAdminOrSuperadmin(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, 'volunteers_hours')) return;
     const targetVid = normalizeVolunteerIdInput(req.params.volunteerId || '');
     if (!targetVid || !isValidVolunteerLookupId(targetVid)) {
       res.status(400).json({ error: 'Invalid Volunteer ID.' });
