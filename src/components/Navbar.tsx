@@ -14,14 +14,12 @@ import {
   Info,
   Mail,
   Menu,
-  Shield,
   ShoppingBag,
   Users,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useI18n } from '../i18n/I18nContext';
-import { useAuth } from '../firebase/AuthContext';
 import { useMyHoursModal } from '../context/MyHoursModalContext';
 import { InstitutionalBrandLockup } from './NssEmblem';
 import type { SiteSettings } from '../types/nss';
@@ -32,7 +30,6 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({ settings }) => {
   const { lang, setLang, t, pickText } = useI18n();
-  const { isStaff } = useAuth();
   const { isOpen: myHoursOpen, openModal: openMyHoursModal } = useMyHoursModal();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
@@ -282,16 +279,6 @@ export const Navbar: React.FC<NavbarProps> = ({ settings }) => {
               <span>{t.nav.myHours}</span>
             </button>
 
-            {isStaff && (
-              <Link
-                to="/admin/dashboard"
-                className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#14213D] border border-slate-300 rounded-md hover:bg-[#14213D] hover:text-white hover:border-[#14213D] hover:-translate-y-0.5 active:translate-y-0 hover:shadow-md hover:shadow-[#14213D]/15 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] whitespace-nowrap shrink-0 min-h-[38px]"
-              >
-                <Shield className="w-3.5 h-3.5 text-[#D71920]" aria-hidden="true" />
-                <span>{t.nav.adminDashboard}</span>
-              </Link>
-            )}
-
             {/* Three-Line Menu Button + Hover / Tap Dropdown */}
             <div
               ref={menuContainerRef}
@@ -356,19 +343,6 @@ export const Navbar: React.FC<NavbarProps> = ({ settings }) => {
                         </div>
                       ))}
                     </div>
-
-                    {isStaff && (
-                      <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
-                        <Link
-                          to="/admin/dashboard"
-                          onClick={() => setMenuOpen(false)}
-                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md hover:bg-[#D71920] transition-colors duration-200"
-                        >
-                          <Shield className="w-4 h-4 text-[#D4A017]" aria-hidden="true" />
-                          <span>{t.nav.adminDashboard}</span>
-                        </Link>
-                      </div>
-                    )}
                   </motion.nav>
                 )}
               </AnimatePresence>

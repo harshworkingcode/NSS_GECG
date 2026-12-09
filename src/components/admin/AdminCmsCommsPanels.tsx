@@ -34,6 +34,7 @@ import { buildCsvContent, isSafeUrl } from '../../utils/validation';
 import { NssEmblem } from '../NssEmblem';
 import { DICTIONARY } from '../../i18n/dictionary';
 import { AdminHomepageCmsSection } from './AdminHomepageCmsSection';
+import { AdminImageField } from './AdminImageField';
 
 const TEAM_CATEGORIES = [
   'NSS Programme Coordinator',
@@ -119,7 +120,7 @@ export const AdminGalleryPanel: React.FC<{
   const addMediaItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itemForm.albumId || !itemForm.url.trim() || !isSafeUrl(itemForm.url)) {
-      onFeedback('Select an album and enter a valid http(s) URL.', true);
+      onFeedback('Select an album and upload an image or enter a valid URL.', true);
       return;
     }
     try {
@@ -173,12 +174,12 @@ export const AdminGalleryPanel: React.FC<{
               className="px-3 py-2 text-sm border border-slate-300 rounded-md"
             />
           </div>
-          <input
-            type="text"
+          <AdminImageField
             value={albumForm.coverImage}
-            onChange={(e) => setAlbumForm({ ...albumForm, coverImage: e.target.value })}
-            placeholder="Cover Image URL"
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            onChange={(url) => setAlbumForm({ ...albumForm, coverImage: url })}
+            section="gallery"
+            placeholder="Cover Image URL or Upload Photo"
+            onFeedback={onFeedback}
           />
           <button type="submit" className="px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-md">
             Create Album
@@ -207,13 +208,23 @@ export const AdminGalleryPanel: React.FC<{
               <option value="video">YouTube Video</option>
             </select>
           </div>
-          <input
-            type="text"
-            value={itemForm.url}
-            onChange={(e) => setItemForm({ ...itemForm, url: e.target.value })}
-            placeholder={itemForm.mediaType === 'video' ? 'YouTube URL (https://youtube.com/watch?v=...)' : 'Image URL *'}
-            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-          />
+          {itemForm.mediaType === 'video' ? (
+            <input
+              type="text"
+              value={itemForm.url}
+              onChange={(e) => setItemForm({ ...itemForm, url: e.target.value })}
+              placeholder="YouTube URL (https://youtube.com/watch?v=...)"
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          ) : (
+            <AdminImageField
+              value={itemForm.url}
+              onChange={(url) => setItemForm({ ...itemForm, url })}
+              section="gallery"
+              placeholder="Upload JPG/PNG/WebP Photo or paste URL *"
+              onFeedback={onFeedback}
+            />
+          )}
           <input
             type="text"
             value={itemForm.caption}

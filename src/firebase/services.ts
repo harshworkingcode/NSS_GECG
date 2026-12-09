@@ -91,6 +91,12 @@ import {
   variantStockKey,
 } from '../utils/store';
 import { isLatestUpdateActive, sortLatestUpdates } from '../utils/homepage';
+import {
+  getInMemoryPortalRole,
+  getInMemoryPortalToken,
+  portalFetch,
+  uploadPortalImageFile,
+} from '../utils/portalApi';
 
 const clientFallbackLimiter = new SlidingWindowRateLimiter();
 const PUBLIC_CACHE_TTL_MS = 120_000;
@@ -98,6 +104,60 @@ const publicQueryCache = new QueryCache(64);
 
 export function invalidatePublicCache(prefix?: string): void {
   publicQueryCache.invalidate(prefix);
+}
+
+interface PublicCollectionOverlay<T extends { id: string }> {
+  items: T[];
+  hiddenOrEditedIds: string[];
+  deletedIds: string[];
+}
+
+async function fetchPublicCmsSiteContent<T>(docKey: string): Promise<Partial<T> | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const resp = await fetch(`/api/public/cms/site-content/${encodeURIComponent(docKey)}`, {
+      cache: 'no-store',
+    });
+    if (!resp.ok) return null;
+    const body = (await resp.json().catch(() => null)) as { data?: Partial<T> | null } | null;
+    return body?.data && typeof body.data === 'object' ? body.data : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchPublicCmsCollectionOverlay<T extends { id: string }>(
+  collectionName: string
+): Promise<PublicCollectionOverlay<T> | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const resp = await fetch(`/api/public/cms/collection/${encodeURIComponent(collectionName)}`, {
+      cache: 'no-store',
+    });
+    if (!resp.ok) return null;
+    const body = (await resp.json().catch(() => null)) as Partial<PublicCollectionOverlay<T>> | null;
+    if (!body) return null;
+    return {
+      items: Array.isArray(body.items) ? body.items : [],
+      hiddenOrEditedIds: Array.isArray(body.hiddenOrEditedIds) ? body.hiddenOrEditedIds : [],
+      deletedIds: Array.isArray(body.deletedIds) ? body.deletedIds : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function mergeCollectionWithOverlay<T extends { id: string }>(
+  firestoreItems: T[],
+  overlay: PublicCollectionOverlay<T> | null
+): T[] {
+  if (!overlay) return firestoreItems;
+  const excludeIds = new Set<string>([
+    ...(overlay.deletedIds || []),
+    ...(overlay.hiddenOrEditedIds || []),
+  ]);
+  const filteredFs = firestoreItems.filter((item) => !excludeIds.has(item.id));
+  return [...overlay.items, ...filteredFs];
 }
 
 export interface SubmissionSecurityOptions {
@@ -337,14 +397,18 @@ export async function saveServiceHoursRules(params: {
   actorEmail: string;
   actorRole: UserRole;
 }): Promise<ServiceHoursRulesConfig> {
-  if (params.actorRole !== 'super_admin') {
+  const portalRole = getInMemoryPortalRole();
+  if (portalRole === 'admin') {
+    throw new Error('Access denied: Only Superadmin can modify NSS Unit Service Hours rules.');
+  }
+  if (portalRole !== 'superadmin' && params.actorRole !== 'super_admin') {
     throw new Error('Only Super Admins can modify NSS Unit Service Hours rules.');
   }
   const normalized = normalizeServiceHoursRules({
     ...params.rules,
     updatedBy: params.actorEmail,
   });
-  // Strip undefined fields before Firestore write
+  // Strip undefined fields cleanly
   const serializableRules: ServiceHoursRulesConfig = {
     maxHoursPerEvent: normalized.maxHoursPerEvent,
     defaultEventHours: normalized.defaultEventHours,
@@ -363,6 +427,30 @@ export async function saveServiceHoursRules(params: {
     correctionPolicyNote: normalized.correctionPolicyNote || '',
     updatedBy: params.actorEmail,
   };
+
+  if (portalRole === 'superadmin') {
+    await portalFetch('/api/superadmin/cms/site-content/serviceHoursRules', {
+      method: 'PUT',
+      body: JSON.stringify({ data: serializableRules }),
+    });
+    await portalFetch('/api/superadmin/cms/hourAuditLogs', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...buildAuditLogDraft({
+          targetUid: 'UNIT_POLICY',
+          volunteerName: 'NSS GEC Godda Unit Policy',
+          action: 'RULES_UPDATED',
+          newHours: normalized.maxHoursPerEvent,
+          reason: `Rules updated (default ${normalized.defaultEventHours}h, max ${normalized.maxHoursPerEvent}h, approval ${normalized.requireApproval ? 'required' : 'auto'})`,
+          performedByUid: params.actorUid,
+          performedByEmail: params.actorEmail,
+          performedByRole: 'super_admin',
+        }),
+      }),
+    }).catch(() => {});
+    invalidatePublicCache('siteContent:serviceHoursRules');
+    return normalized;
+  }
 
   const batch = writeBatch(db);
   batch.set(doc(db, 'siteContent', 'serviceHoursRules'), {
@@ -398,12 +486,19 @@ export async function saveServiceHoursRules(params: {
 export async function getSiteContentDoc<T>(docKey: string, fallback: T): Promise<T> {
   try {
     return await publicQueryCache.getOrFetch(`siteContent:${docKey}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const snap = await getDoc(doc(db, 'siteContent', docKey));
-      if (snap.exists()) {
-        const raw = snap.data();
-        return { ...fallback, ...(raw.data as Partial<T>) };
-      }
-      return fallback;
+      const [fsResult, serverResult] = await Promise.allSettled([
+        getDoc(doc(db, 'siteContent', docKey)).then((snap) =>
+          snap.exists() ? (snap.data().data as Partial<T>) : null
+        ),
+        fetchPublicCmsSiteContent<T>(docKey),
+      ]);
+      const fsData = fsResult.status === 'fulfilled' ? fsResult.value : null;
+      const serverData = serverResult.status === 'fulfilled' ? serverResult.value : null;
+      return {
+        ...fallback,
+        ...(fsData || {}),
+        ...(serverData || {}),
+      };
     });
   } catch (err) {
     console.warn(`Could not load siteContent/${docKey}:`, err);
@@ -416,6 +511,18 @@ export async function saveSiteContentDoc<T extends Record<string, unknown>>(
   data: T,
   updatedByUid: string
 ): Promise<void> {
+  const portalRole = getInMemoryPortalRole();
+  if (portalRole === 'admin') {
+    throw new Error('Access denied: Only Superadmin can modify core website settings and content.');
+  }
+  if (portalRole === 'superadmin') {
+    await portalFetch(`/api/superadmin/cms/site-content/${encodeURIComponent(docKey)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ data }),
+    });
+    invalidatePublicCache(`siteContent:${docKey}`);
+    return;
+  }
   const path = `siteContent/${docKey}`;
   try {
     await setDoc(doc(db, 'siteContent', docKey), {
@@ -433,169 +540,234 @@ export async function saveSiteContentDoc<T extends Record<string, unknown>>(
 // ---------- PUBLIC READS (BOUNDED + CACHED) ----------
 
 export async function fetchPublishedActivities(maxResults = 100): Promise<NssActivity[]> {
-  try {
-    return await publicQueryCache.getOrFetch(`activities:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const q = query(
-        collection(db, 'activities'),
-        where('publishStatus', '==', 'Published'),
-        limit(maxResults)
-      );
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<NssActivity, 'id'>) }))
-        .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'activities');
-  }
+  return publicQueryCache.getOrFetch(`activities:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const q = query(
+      collection(db, 'activities'),
+      where('publishStatus', '==', 'Published'),
+      limit(maxResults)
+    );
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDocs(q).then((snap) =>
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssActivity, 'id'>) }))
+      ),
+      fetchPublicCmsCollectionOverlay<NssActivity>('activities'),
+    ]);
+    const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (fsRes.status === 'rejected' && !overlay) {
+      handleFirestoreError(fsRes.reason, OperationType.LIST, 'activities');
+    }
+    return mergeCollectionWithOverlay(fsItems, overlay).sort((a, b) =>
+      (b.date || '').localeCompare(a.date || '')
+    );
+  });
 }
 
 export async function fetchActivityById(id: string): Promise<NssActivity | null> {
-  try {
-    return await publicQueryCache.getOrFetch(`activity:${id}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const snap = await getDoc(doc(db, 'activities', id));
-      if (!snap.exists()) return null;
-      return { id: snap.id, ...(snap.data() as Omit<NssActivity, 'id'>) };
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `activities/${id}`);
-  }
+  return publicQueryCache.getOrFetch(`activity:${id}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDoc(doc(db, 'activities', id)).then((snap) =>
+        snap.exists() ? ({ id: snap.id, ...(snap.data() as Omit<NssActivity, 'id'>) } satisfies NssActivity) : null
+      ),
+      fetchPublicCmsCollectionOverlay<NssActivity>('activities'),
+    ]);
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (overlay) {
+      if (overlay.deletedIds.includes(id)) return null;
+      const serverMatch = overlay.items.find((it) => it.id === id);
+      if (serverMatch) return serverMatch;
+      if (overlay.hiddenOrEditedIds.includes(id)) return null;
+    }
+    if (fsRes.status === 'fulfilled') return fsRes.value;
+    if (!overlay) handleFirestoreError(fsRes.reason, OperationType.GET, `activities/${id}`);
+    return null;
+  });
 }
 
 export async function fetchPublishedEvents(maxResults = 100): Promise<NssEvent[]> {
-  try {
-    return await publicQueryCache.getOrFetch(`events:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const q = query(
-        collection(db, 'events'),
-        where('publishStatus', '==', 'Published'),
-        limit(maxResults)
-      );
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<NssEvent, 'id'>) }))
-        .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'events');
-  }
+  return publicQueryCache.getOrFetch(`events:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const q = query(
+      collection(db, 'events'),
+      where('publishStatus', '==', 'Published'),
+      limit(maxResults)
+    );
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDocs(q).then((snap) =>
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssEvent, 'id'>) }))
+      ),
+      fetchPublicCmsCollectionOverlay<NssEvent>('events'),
+    ]);
+    const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (fsRes.status === 'rejected' && !overlay) {
+      handleFirestoreError(fsRes.reason, OperationType.LIST, 'events');
+    }
+    return mergeCollectionWithOverlay(fsItems, overlay).sort((a, b) =>
+      (a.date || '').localeCompare(b.date || '')
+    );
+  });
 }
 
 export async function fetchPublishedNotices(maxResults = 100): Promise<NssNotice[]> {
-  try {
-    return await publicQueryCache.getOrFetch(`notices:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const q = query(
-        collection(db, 'notices'),
-        where('publishStatus', '==', 'Published'),
-        limit(maxResults)
-      );
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<NssNotice, 'id'>) }))
-        .sort((a, b) => {
-          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-          return (b.date || '').localeCompare(a.date || '');
-        });
+  return publicQueryCache.getOrFetch(`notices:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const q = query(
+      collection(db, 'notices'),
+      where('publishStatus', '==', 'Published'),
+      limit(maxResults)
+    );
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDocs(q).then((snap) =>
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssNotice, 'id'>) }))
+      ),
+      fetchPublicCmsCollectionOverlay<NssNotice>('notices'),
+    ]);
+    const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (fsRes.status === 'rejected' && !overlay) {
+      handleFirestoreError(fsRes.reason, OperationType.LIST, 'notices');
+    }
+    return mergeCollectionWithOverlay(fsItems, overlay).sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return (b.date || '').localeCompare(a.date || '');
     });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'notices');
-  }
+  });
 }
 
 export async function fetchPublishedAlbums(maxResults = 60): Promise<GalleryAlbum[]> {
-  try {
-    return await publicQueryCache.getOrFetch(`galleryAlbums:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const q = query(
-        collection(db, 'galleryAlbums'),
-        where('publishStatus', '==', 'Published'),
-        limit(maxResults)
-      );
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryAlbum, 'id'>) }))
-        .sort((a, b) => (b.eventDate || '').localeCompare(a.eventDate || ''));
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'galleryAlbums');
-  }
+  return publicQueryCache.getOrFetch(`galleryAlbums:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const q = query(
+      collection(db, 'galleryAlbums'),
+      where('publishStatus', '==', 'Published'),
+      limit(maxResults)
+    );
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDocs(q).then((snap) =>
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryAlbum, 'id'>) }))
+      ),
+      fetchPublicCmsCollectionOverlay<GalleryAlbum>('galleryAlbums'),
+    ]);
+    const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (fsRes.status === 'rejected' && !overlay) {
+      handleFirestoreError(fsRes.reason, OperationType.LIST, 'galleryAlbums');
+    }
+    return mergeCollectionWithOverlay(fsItems, overlay).sort((a, b) =>
+      (b.eventDate || '').localeCompare(a.eventDate || '')
+    );
+  });
 }
 
 export async function fetchPublishedGalleryItems(maxResults = 180): Promise<GalleryItem[]> {
-  try {
-    return await publicQueryCache.getOrFetch(`galleryItems:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const q = query(
-        collection(db, 'galleryItems'),
-        where('publishStatus', '==', 'Published'),
-        limit(maxResults)
-      );
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryItem, 'id'>) }));
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'galleryItems');
-  }
+  return publicQueryCache.getOrFetch(`galleryItems:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const q = query(
+      collection(db, 'galleryItems'),
+      where('publishStatus', '==', 'Published'),
+      limit(maxResults)
+    );
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDocs(q).then((snap) =>
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryItem, 'id'>) }))
+      ),
+      fetchPublicCmsCollectionOverlay<GalleryItem>('galleryItems'),
+    ]);
+    const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (fsRes.status === 'rejected' && !overlay) {
+      handleFirestoreError(fsRes.reason, OperationType.LIST, 'galleryItems');
+    }
+    return mergeCollectionWithOverlay(fsItems, overlay);
+  });
 }
 
 export async function fetchPublishedAchievements(maxResults = 60): Promise<Achievement[]> {
-  try {
-    return await publicQueryCache.getOrFetch(`achievements:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const q = query(
-        collection(db, 'achievements'),
-        where('publishStatus', '==', 'Published'),
-        limit(maxResults)
-      );
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<Achievement, 'id'>) }))
-        .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'achievements');
-  }
+  return publicQueryCache.getOrFetch(`achievements:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const q = query(
+      collection(db, 'achievements'),
+      where('publishStatus', '==', 'Published'),
+      limit(maxResults)
+    );
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDocs(q).then((snap) =>
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Achievement, 'id'>) }))
+      ),
+      fetchPublicCmsCollectionOverlay<Achievement>('achievements'),
+    ]);
+    const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (fsRes.status === 'rejected' && !overlay) {
+      handleFirestoreError(fsRes.reason, OperationType.LIST, 'achievements');
+    }
+    return mergeCollectionWithOverlay(fsItems, overlay).sort((a, b) =>
+      (b.date || '').localeCompare(a.date || '')
+    );
+  });
 }
 
 export async function fetchPublishedTeam(maxResults = 100): Promise<TeamMember[]> {
-  try {
-    return await publicQueryCache.getOrFetch(`teamMembers:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const q = query(
-        collection(db, 'teamMembers'),
-        where('publishStatus', '==', 'Published'),
-        limit(maxResults)
-      );
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<TeamMember, 'id'>) }))
-        .sort((a, b) => a.displayOrder - b.displayOrder);
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'teamMembers');
-  }
+  return publicQueryCache.getOrFetch(`teamMembers:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const q = query(
+      collection(db, 'teamMembers'),
+      where('publishStatus', '==', 'Published'),
+      limit(maxResults)
+    );
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDocs(q).then((snap) =>
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TeamMember, 'id'>) }))
+      ),
+      fetchPublicCmsCollectionOverlay<TeamMember>('teamMembers'),
+    ]);
+    const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (fsRes.status === 'rejected' && !overlay) {
+      handleFirestoreError(fsRes.reason, OperationType.LIST, 'teamMembers');
+    }
+    return mergeCollectionWithOverlay(fsItems, overlay).sort(
+      (a, b) => Number(a.displayOrder || 0) - Number(b.displayOrder || 0)
+    );
+  });
 }
 
 export async function fetchPublishedBlogPosts(maxResults = 60): Promise<BlogPost[]> {
-  try {
-    return await publicQueryCache.getOrFetch(`blogPosts:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const q = query(
-        collection(db, 'blogPosts'),
-        where('publishStatus', '==', 'Published'),
-        limit(maxResults)
-      );
-      const snap = await getDocs(q);
-      const nowIso = new Date().toISOString();
-      return snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<BlogPost, 'id'>) }))
-        .filter((post) => isBlogPostVisiblePublicly(post, nowIso))
-        .sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'blogPosts');
-  }
+  return publicQueryCache.getOrFetch(`blogPosts:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const q = query(
+      collection(db, 'blogPosts'),
+      where('publishStatus', '==', 'Published'),
+      limit(maxResults)
+    );
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDocs(q).then((snap) =>
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BlogPost, 'id'>) }))
+      ),
+      fetchPublicCmsCollectionOverlay<BlogPost>('blogPosts'),
+    ]);
+    const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (fsRes.status === 'rejected' && !overlay) {
+      handleFirestoreError(fsRes.reason, OperationType.LIST, 'blogPosts');
+    }
+    const nowIso = new Date().toISOString();
+    return mergeCollectionWithOverlay(fsItems, overlay)
+      .filter((post) => isBlogPostVisiblePublicly(post, nowIso))
+      .sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
+  });
 }
 
 export async function fetchBlogPostBySlug(slug: string): Promise<BlogPost | null> {
   const cleaned = slug.trim().toLowerCase();
   if (!cleaned) return null;
-  try {
-    return await publicQueryCache.getOrFetch(`blogPost:${cleaned}`, PUBLIC_CACHE_TTL_MS, async () => {
+  return publicQueryCache.getOrFetch(`blogPost:${cleaned}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const nowIso = new Date().toISOString();
+    const overlay = await fetchPublicCmsCollectionOverlay<BlogPost>('blogPosts');
+    if (overlay) {
+      const serverMatch = overlay.items.find(
+        (post) =>
+          (post.slug?.toLowerCase() === cleaned || post.id === slug) &&
+          isBlogPostVisiblePublicly(post, nowIso)
+      );
+      if (serverMatch) return serverMatch;
+    }
+
+    try {
       const q = query(
         collection(db, 'blogPosts'),
         where('slug', '==', cleaned),
@@ -603,73 +775,82 @@ export async function fetchBlogPostBySlug(slug: string): Promise<BlogPost | null
         limit(3)
       );
       const snap = await getDocs(q);
-      const nowIso = new Date().toISOString();
+      const exclude = new Set([
+        ...(overlay?.deletedIds || []),
+        ...(overlay?.hiddenOrEditedIds || []),
+      ]);
       const match = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Omit<BlogPost, 'id'>) }))
-        .find((post) => isBlogPostVisiblePublicly(post, nowIso));
+        .find((post) => !exclude.has(post.id) && isBlogPostVisiblePublicly(post, nowIso));
       if (match) return match;
 
-      if (/^[a-zA-Z0-9_-]+$/.test(slug)) {
-        try {
-          const byIdSnap = await getDoc(doc(db, 'blogPosts', slug));
-          if (!byIdSnap.exists()) return null;
+      if (/^[a-zA-Z0-9_-]+$/.test(slug) && !exclude.has(slug)) {
+        const byIdSnap = await getDoc(doc(db, 'blogPosts', slug));
+        if (byIdSnap.exists()) {
           const candidate = { id: byIdSnap.id, ...(byIdSnap.data() as Omit<BlogPost, 'id'>) };
-          return isBlogPostVisiblePublicly(candidate, nowIso) ? candidate : null;
-        } catch {
-          return null;
+          if (isBlogPostVisiblePublicly(candidate, nowIso)) return candidate;
         }
       }
-      return null;
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `blogPosts/${cleaned}`);
-  }
+    } catch (err) {
+      if (!overlay) handleFirestoreError(err, OperationType.GET, `blogPosts/${cleaned}`);
+    }
+    return null;
+  });
 }
 
 export async function fetchPublishedFaqs(maxResults = 100): Promise<FaqItem[]> {
-  try {
-    return await publicQueryCache.getOrFetch(`faqs:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const q = query(
-        collection(db, 'faqs'),
-        where('publishStatus', '==', 'Published'),
-        limit(maxResults)
-      );
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) }))
-        .sort((a, b) => a.displayOrder - b.displayOrder);
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'faqs');
-  }
+  return publicQueryCache.getOrFetch(`faqs:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const q = query(
+      collection(db, 'faqs'),
+      where('publishStatus', '==', 'Published'),
+      limit(maxResults)
+    );
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDocs(q).then((snap) =>
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) }))
+      ),
+      fetchPublicCmsCollectionOverlay<FaqItem>('faqs'),
+    ]);
+    const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (fsRes.status === 'rejected' && !overlay) {
+      handleFirestoreError(fsRes.reason, OperationType.LIST, 'faqs');
+    }
+    return mergeCollectionWithOverlay(fsItems, overlay).sort(
+      (a, b) => Number(a.displayOrder || 0) - Number(b.displayOrder || 0)
+    );
+  });
 }
 
 export async function fetchPublishedLatestUpdates(
   maxResults = 60,
   includeExpired = false
 ): Promise<LatestUpdateItem[]> {
-  try {
-    return await publicQueryCache.getOrFetch(
-      `latestUpdates:${maxResults}:${includeExpired ? 'all' : 'active'}`,
-      PUBLIC_CACHE_TTL_MS,
-      async () => {
-        const q = query(
-          collection(db, 'latestUpdates'),
-          where('publishStatus', '==', 'Published'),
-          limit(maxResults)
-        );
-        const snap = await getDocs(q);
-        const items = snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<LatestUpdateItem, 'id'>),
-        }));
-        const filtered = includeExpired ? items : items.filter((item) => isLatestUpdateActive(item));
-        return sortLatestUpdates(filtered);
+  return publicQueryCache.getOrFetch(
+    `latestUpdates:${maxResults}:${includeExpired ? 'all' : 'active'}`,
+    PUBLIC_CACHE_TTL_MS,
+    async () => {
+      const q = query(
+        collection(db, 'latestUpdates'),
+        where('publishStatus', '==', 'Published'),
+        limit(maxResults)
+      );
+      const [fsRes, overlayRes] = await Promise.allSettled([
+        getDocs(q).then((snap) =>
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LatestUpdateItem, 'id'>) }))
+        ),
+        fetchPublicCmsCollectionOverlay<LatestUpdateItem>('latestUpdates'),
+      ]);
+      const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+      const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+      if (fsRes.status === 'rejected' && !overlay) {
+        handleFirestoreError(fsRes.reason, OperationType.LIST, 'latestUpdates');
       }
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'latestUpdates');
-  }
+      const items = mergeCollectionWithOverlay(fsItems, overlay);
+      const filtered = includeExpired ? items : items.filter((item) => isLatestUpdateActive(item));
+      return sortLatestUpdates(filtered);
+    }
+  );
 }
 
 export type PublicMediaSection =
@@ -684,6 +865,12 @@ export async function uploadPublicMediaFile(
   file: File,
   section: PublicMediaSection
 ): Promise<string> {
+  const portalRole = getInMemoryPortalRole();
+  const portalToken = getInMemoryPortalToken();
+  if (portalRole || portalToken) {
+    return uploadPortalImageFile(file, section, portalRole === 'superadmin' ? 'superadmin' : 'admin');
+  }
+
   const allowsPdf = section === 'notices' || section === 'activities';
   const validImageTypes = ['image/jpeg', 'image/png', 'image/webp'];
   const isImage = validImageTypes.includes(file.type);
@@ -746,14 +933,15 @@ export async function trackAndFetchVisitorStats(): Promise<VisitorPublicStats> {
 }
 
 export async function fetchAdminVisitorAnalytics(): Promise<VisitorAdminAnalytics | null> {
-  const token = await auth.currentUser?.getIdToken().catch(() => null);
-  if (!token) return null;
+  const portalToken = getInMemoryPortalToken();
+  const firebaseToken = portalToken
+    ? null
+    : await auth.currentUser?.getIdToken().catch(() => null);
+  const token = portalToken || firebaseToken;
   try {
     const resp = await fetch('/api/analytics/admin-details', {
       method: 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
       credentials: 'same-origin',
     });
     if (!resp.ok) {
@@ -766,28 +954,44 @@ export async function fetchAdminVisitorAnalytics(): Promise<VisitorAdminAnalytic
 }
 
 export async function fetchActiveMerchandiseProducts(maxResults = 80): Promise<MerchandiseProduct[]> {
-  try {
-    return await publicQueryCache.getOrFetch(`merchandiseProducts:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
-      const q = query(
-        collection(db, 'merchandiseProducts'),
-        where('active', '==', true),
-        limit(maxResults)
-      );
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<MerchandiseProduct, 'id'>) }))
-        .sort((a, b) => Number(b.featured) - Number(a.featured));
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'merchandiseProducts');
-  }
+  return publicQueryCache.getOrFetch(`merchandiseProducts:${maxResults}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const q = query(
+      collection(db, 'merchandiseProducts'),
+      where('active', '==', true),
+      limit(maxResults)
+    );
+    const [fsRes, overlayRes] = await Promise.allSettled([
+      getDocs(q).then((snap) =>
+        snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MerchandiseProduct, 'id'>) }))
+      ),
+      fetchPublicCmsCollectionOverlay<MerchandiseProduct>('merchandiseProducts'),
+    ]);
+    const fsItems = fsRes.status === 'fulfilled' ? fsRes.value : [];
+    const overlay = overlayRes.status === 'fulfilled' ? overlayRes.value : null;
+    if (fsRes.status === 'rejected' && !overlay) {
+      handleFirestoreError(fsRes.reason, OperationType.LIST, 'merchandiseProducts');
+    }
+    return mergeCollectionWithOverlay(fsItems, overlay).sort(
+      (a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured))
+    );
+  });
 }
 
 export async function fetchMerchandiseProductBySlugOrId(slugOrId: string): Promise<MerchandiseProduct | null> {
   const cleaned = slugOrId.trim();
   if (!cleaned) return null;
-  try {
-    return await publicQueryCache.getOrFetch(`merchandiseProduct:${cleaned}`, PUBLIC_CACHE_TTL_MS, async () => {
+  return publicQueryCache.getOrFetch(`merchandiseProduct:${cleaned}`, PUBLIC_CACHE_TTL_MS, async () => {
+    const overlay = await fetchPublicCmsCollectionOverlay<MerchandiseProduct>('merchandiseProducts');
+    if (overlay) {
+      if (overlay.deletedIds.includes(cleaned)) return null;
+      const serverMatch = overlay.items.find(
+        (p) => (p.id === cleaned || p.slug === cleaned.toLowerCase()) && p.active === true
+      );
+      if (serverMatch) return serverMatch;
+      if (overlay.hiddenOrEditedIds.includes(cleaned)) return null;
+    }
+
+    try {
       const byIdSnap = await getDoc(doc(db, 'merchandiseProducts', cleaned));
       if (byIdSnap.exists()) {
         const prod = { id: byIdSnap.id, ...(byIdSnap.data() as Omit<MerchandiseProduct, 'id'>) };
@@ -802,11 +1006,15 @@ export async function fetchMerchandiseProductBySlugOrId(slugOrId: string): Promi
       const snap = await getDocs(q);
       if (snap.empty) return null;
       const d = snap.docs[0];
+      if (overlay?.deletedIds.includes(d.id) || overlay?.hiddenOrEditedIds.includes(d.id)) {
+        return null;
+      }
       return { id: d.id, ...(d.data() as Omit<MerchandiseProduct, 'id'>) };
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `merchandiseProducts/${cleaned}`);
-  }
+    } catch (err) {
+      if (!overlay) handleFirestoreError(err, OperationType.GET, `merchandiseProducts/${cleaned}`);
+    }
+    return null;
+  });
 }
 
 export async function submitMerchandiseOrder(params: {
@@ -896,6 +1104,24 @@ export async function trackMerchandiseOrderByNumber(orderNumber: string): Promis
   const cleaned = orderNumber.trim().toUpperCase();
   if (!cleaned || !/^[A-Z0-9_-]{4,40}$/.test(cleaned)) return null;
   await verifySubmissionSecurity('track_order');
+
+  if (typeof window !== 'undefined') {
+    try {
+      const apiResp = await fetch(`/api/public/cms/track-order/${encodeURIComponent(cleaned)}`, {
+        cache: 'no-store',
+      });
+      if (apiResp.ok) {
+        const body = (await apiResp.json().catch(() => null)) as {
+          found?: boolean;
+          tracker?: MerchandiseOrderTracker;
+        } | null;
+        if (body?.found && body.tracker) return body.tracker;
+      }
+    } catch {
+      // Fallback to Firestore
+    }
+  }
+
   try {
     const snap = await getDoc(doc(db, 'merchandiseOrderTrackers', cleaned));
     if (!snap.exists()) return null;
@@ -923,6 +1149,33 @@ export async function updateMerchandiseOrderStatus(params: {
   trackingNote: string;
   deductInventoryOnConfirm?: boolean;
 }): Promise<void> {
+  if (getInMemoryPortalRole() === 'superadmin') {
+    await portalFetch(`/api/superadmin/cms/merchandiseOrders/${encodeURIComponent(params.order.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        orderStatus: params.orderStatus,
+        paymentStatus: params.paymentStatus,
+        trackingCarrier: params.trackingCarrier.trim(),
+        trackingNote: params.trackingNote.trim(),
+      }),
+    });
+    await portalFetch(
+      `/api/superadmin/cms/merchandiseOrderTrackers/${encodeURIComponent(params.order.orderNumber)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          orderNumber: params.order.orderNumber,
+          orderStatus: params.orderStatus,
+          paymentStatus: params.paymentStatus,
+          trackingCarrier: params.trackingCarrier.trim(),
+          trackingNote: params.trackingNote.trim(),
+        }),
+      }
+    );
+    invalidatePublicCache('merchandiseProduct');
+    return;
+  }
+
   const orderRef = doc(db, 'merchandiseOrders', params.order.id);
   const trackerRef = doc(db, 'merchandiseOrderTrackers', params.order.orderNumber);
   const shouldDeductStock =
@@ -1053,6 +1306,24 @@ export async function verifyCertificateById(certId: string): Promise<Certificate
   const cleaned = certId.trim().toUpperCase();
   if (!cleaned || !/^[a-zA-Z0-9_-]+$/.test(cleaned)) return null;
   await verifySubmissionSecurity('verify_certificate');
+
+  if (typeof window !== 'undefined') {
+    try {
+      const apiResp = await fetch(`/api/public/cms/verify-certificate/${encodeURIComponent(cleaned)}`, {
+        cache: 'no-store',
+      });
+      if (apiResp.ok) {
+        const body = (await apiResp.json().catch(() => null)) as {
+          found?: boolean;
+          record?: CertificateVerification;
+        } | null;
+        if (body?.found && body.record) return body.record;
+      }
+    } catch {
+      // Fallback to Firestore
+    }
+  }
+
   try {
     const snap = await getDoc(doc(db, 'certificateVerifications', cleaned));
     if (!snap.exists()) return null;
@@ -1181,6 +1452,105 @@ export async function fetchAllAdminCollections(): Promise<{
   messages: ContactMessage[];
   admins: AdminRoleRecord[];
 }> {
+  if (getInMemoryPortalRole() === 'superadmin') {
+    const overview = await portalFetch<{
+      siteContent: Record<string, unknown>;
+      collections: Record<string, Array<Record<string, unknown> & { id: string }>>;
+      deletedIds: Record<string, string[]>;
+    }>('/api/superadmin/cms/overview');
+
+    const mapPublic = async <T extends { id: string }>(col: string, publishedOnly = false) => {
+      const serverItems = (overview.collections?.[col] || []) as unknown as T[];
+      const deleted = new Set(overview.deletedIds?.[col] || []);
+      const serverIds = new Set(serverItems.map((x) => x.id));
+      let fsItems: T[] = [];
+      try {
+        const qRef = publishedOnly
+          ? query(collection(db, col), where('publishStatus', '==', 'Published'), limit(120))
+          : collection(db, col);
+        const snap = await getDocs(qRef);
+        fsItems = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as unknown as T);
+      } catch {
+        // Collection may require Firebase Auth PII claim; server store items still work
+      }
+      const remainingFs = fsItems.filter((item) => !deleted.has(item.id) && !serverIds.has(item.id));
+      return [...serverItems, ...remainingFs];
+    };
+
+    const [
+      volunteers,
+      events,
+      registrations,
+      attendance,
+      hourAuditLogs,
+      serviceHoursRules,
+      activities,
+      latestUpdates,
+      albums,
+      galleryItems,
+      notices,
+      achievements,
+      team,
+      blogPosts,
+      faqs,
+      merchandiseProducts,
+      merchandiseOrders,
+      templates,
+      certificates,
+      bloodDonors,
+      messages,
+      admins,
+    ] = await Promise.all([
+      mapPublic<VolunteerProfile>('volunteers'),
+      mapPublic<NssEvent>('events', true),
+      mapPublic<EventRegistration>('eventRegistrations'),
+      mapPublic<AttendanceRecord>('attendance'),
+      mapPublic<HourAuditLog>('hourAuditLogs'),
+      fetchServiceHoursRules(),
+      mapPublic<NssActivity>('activities', true),
+      mapPublic<LatestUpdateItem>('latestUpdates', true),
+      mapPublic<GalleryAlbum>('galleryAlbums', true),
+      mapPublic<GalleryItem>('galleryItems', true),
+      mapPublic<NssNotice>('notices', true),
+      mapPublic<Achievement>('achievements', true),
+      mapPublic<TeamMember>('teamMembers', true),
+      mapPublic<BlogPost>('blogPosts', true),
+      mapPublic<FaqItem>('faqs', true),
+      mapPublic<MerchandiseProduct>('merchandiseProducts'),
+      mapPublic<MerchandiseOrder>('merchandiseOrders'),
+      mapPublic<CertificateTemplate>('certificateTemplates'),
+      mapPublic<CertificateRecord>('certificates'),
+      mapPublic<BloodDonorPledge>('bloodDonors'),
+      mapPublic<ContactMessage>('contactMessages'),
+      mapPublic<AdminRoleRecord>('admins'),
+    ]);
+
+    return {
+      volunteers,
+      events,
+      registrations,
+      attendance,
+      hourAuditLogs,
+      serviceHoursRules,
+      activities,
+      latestUpdates: sortLatestUpdates(latestUpdates),
+      albums,
+      galleryItems,
+      notices,
+      achievements,
+      team,
+      blogPosts,
+      faqs: faqs.sort((a, b) => Number(a.displayOrder || 0) - Number(b.displayOrder || 0)),
+      merchandiseProducts,
+      merchandiseOrders,
+      templates,
+      certificates,
+      bloodDonors,
+      messages,
+      admins,
+    };
+  }
+
   try {
     const [
       volSnap,
@@ -1452,6 +1822,52 @@ export async function upsertDocument<T extends Record<string, unknown>>(
   payload: T,
   hasCreatedAt = true
 ): Promise<string> {
+  const portalRole = getInMemoryPortalRole();
+  if (portalRole === 'superadmin') {
+    const endpoint = docId
+      ? `/api/superadmin/cms/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`
+      : `/api/superadmin/cms/${encodeURIComponent(collectionName)}`;
+    const res = await portalFetch<{ item: { id: string } }>(endpoint, {
+      method: docId ? 'PUT' : 'POST',
+      body: JSON.stringify(payload),
+    });
+    invalidatePublicCache();
+    return res.item.id;
+  }
+
+  if (portalRole === 'admin') {
+    const adminEndpointMap: Record<string, string> = {
+      galleryAlbums: '/api/admin/gallery/albums',
+      galleryItems: '/api/admin/gallery/items',
+      activities: '/api/admin/activities',
+      events: '/api/admin/events',
+    };
+    const base = adminEndpointMap[collectionName];
+    if (!base) {
+      throw new Error('Access denied: Only Superadmin can modify this section.');
+    }
+    const usePut = Boolean(docId) && collectionName !== 'galleryItems';
+    const url = usePut ? `${base}/${encodeURIComponent(docId!)}` : base;
+    const res = await portalFetch<{
+      album?: { id: string };
+      item?: { id: string };
+      activity?: { id: string };
+      event?: { id: string };
+    }>(url, {
+      method: usePut ? 'PUT' : 'POST',
+      body: JSON.stringify(payload),
+    });
+    invalidatePublicCache();
+    return (
+      res.album?.id ||
+      res.item?.id ||
+      res.activity?.id ||
+      res.event?.id ||
+      docId ||
+      ''
+    );
+  }
+
   const resolvedId = docId || makeId(collectionName.slice(0, 4));
   const ref = doc(db, collectionName, resolvedId);
   try {
@@ -1476,6 +1892,31 @@ export async function upsertDocument<T extends Record<string, unknown>>(
 }
 
 export async function deleteCollectionDoc(collectionName: string, docId: string): Promise<void> {
+  const portalRole = getInMemoryPortalRole();
+  if (portalRole === 'superadmin') {
+    await portalFetch(
+      `/api/superadmin/cms/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`,
+      { method: 'DELETE' }
+    );
+    invalidatePublicCache();
+    return;
+  }
+  if (portalRole === 'admin') {
+    const adminEndpointMap: Record<string, string> = {
+      galleryAlbums: '/api/admin/gallery/albums',
+      galleryItems: '/api/admin/gallery/items',
+      activities: '/api/admin/activities',
+      events: '/api/admin/events',
+    };
+    const base = adminEndpointMap[collectionName];
+    if (!base) {
+      throw new Error('Access denied: Only Superadmin can delete items from this section.');
+    }
+    await portalFetch(`${base}/${encodeURIComponent(docId)}`, { method: 'DELETE' });
+    invalidatePublicCache();
+    return;
+  }
+
   try {
     await deleteDoc(doc(db, collectionName, docId));
     invalidatePublicCache();
@@ -2053,7 +2494,50 @@ export async function issueCertificateWithCounter(params: {
   signatory2Image?: string;
   issuedByUid: string;
 }): Promise<string> {
+  const portalRole = getInMemoryPortalRole();
   const year = new Date().getFullYear();
+
+  if (portalRole === 'superadmin') {
+    const certificateId = formatCertificateId(year, Math.floor(1000 + Math.random() * 8999));
+    const fullCert: Omit<CertificateRecord, 'id'> = {
+      certificateId,
+      certificateType: params.certificateType,
+      templateId: params.templateId || '',
+      uid: params.uid || '',
+      volunteerId: params.volunteerId || '',
+      recipientName: params.recipientName.trim(),
+      eventId: params.eventId || '',
+      eventName: params.eventName.trim(),
+      eventDate: params.eventDate,
+      issueDate: params.issueDate,
+      issuingOrganisation: params.issuingOrganisation.trim(),
+      bodyText: params.bodyText.trim(),
+      logoUrl: params.logoUrl || '',
+      signatory1Name: params.signatory1Name.trim(),
+      signatory1Title: params.signatory1Title.trim(),
+      signatory1Image: params.signatory1Image || '',
+      signatory2Name: params.signatory2Name || '',
+      signatory2Title: params.signatory2Title || '',
+      signatory2Image: params.signatory2Image || '',
+      status: 'Valid',
+      revokedReason: '',
+      issuedBy: params.issuedByUid,
+    };
+    await portalFetch(`/api/superadmin/cms/certificates/${encodeURIComponent(certificateId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(fullCert),
+    });
+    const publicVerification = toPublicCertificateVerification({ id: certificateId, ...fullCert });
+    await portalFetch(
+      `/api/superadmin/cms/certificateVerifications/${encodeURIComponent(certificateId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(publicVerification),
+      }
+    );
+    return certificateId;
+  }
+
   const counterKey = `cert_${year}`;
   const counterRef = doc(db, 'counters', counterKey);
 
@@ -2117,6 +2601,21 @@ export async function issueCertificateWithCounter(params: {
 }
 
 export async function revokeCertificate(certificateId: string, reason: string): Promise<void> {
+  if (getInMemoryPortalRole() === 'superadmin') {
+    await portalFetch(`/api/superadmin/cms/certificates/${encodeURIComponent(certificateId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: 'Revoked', revokedReason: reason.trim() }),
+    });
+    await portalFetch(
+      `/api/superadmin/cms/certificateVerifications/${encodeURIComponent(certificateId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ status: 'Revoked', revokedReason: reason.trim() }),
+      }
+    );
+    return;
+  }
+
   const batch = writeBatch(db);
   batch.update(doc(db, 'certificates', certificateId), {
     status: 'Revoked',
@@ -2139,6 +2638,13 @@ export async function updateContactMessageStatus(
   msgId: string,
   status: 'Unread' | 'Read' | 'Resolved'
 ): Promise<void> {
+  if (getInMemoryPortalRole() === 'superadmin') {
+    await portalFetch(`/api/superadmin/cms/contactMessages/${encodeURIComponent(msgId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    });
+    return;
+  }
   try {
     await updateDoc(doc(db, 'contactMessages', msgId), { status });
   } catch (err) {

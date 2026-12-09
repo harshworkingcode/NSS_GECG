@@ -80,17 +80,11 @@ const PrivacyPolicyPage = lazy(() =>
   import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPolicyPage }))
 );
 const TermsPage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.TermsPage })));
-const AdminDashboardPage = lazy(() =>
-  import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+const AdminPortalPage = lazy(() =>
+  import('./pages/AdminPortalPage').then((m) => ({ default: m.AdminPortalPage }))
 );
-const AdminCoordinatorPage = lazy(() =>
-  import('./pages/AdminCoordinatorPage').then((m) => ({ default: m.AdminCoordinatorPage }))
-);
-const AdminLoginPage = lazy(() =>
-  import('./pages/AdminLoginPage').then((m) => ({ default: m.AdminLoginPage }))
-);
-const AdminForgotPasswordPage = lazy(() =>
-  import('./pages/AdminForgotPasswordPage').then((m) => ({ default: m.AdminForgotPasswordPage }))
+const SuperadminPortalPage = lazy(() =>
+  import('./pages/SuperadminPortalPage').then((m) => ({ default: m.SuperadminPortalPage }))
 );
 
 function ScrollToTop() {
@@ -232,12 +226,23 @@ export default function App() {
                 <Route path="/contact" element={<ContactPage contact={contactInfo} />} />
                 <Route path="/privacy" element={<PrivacyPolicyPage legal={legalContent} />} />
                 <Route path="/terms" element={<TermsPage legal={legalContent} />} />
-                <Route path="/admin/login" element={<AdminLoginPage />} />
-                <Route path="/admin/forgot-password" element={<AdminForgotPasswordPage />} />
                 <Route
-                  path="/admin/dashboard"
+                  path="/admin"
                   element={
-                    <AdminDashboardPage
+                    <AdminPortalPage
+                      heroSlides={heroSlidesDoc.slides}
+                      objectives={objectivesDoc.items}
+                      collaborators={collaboratorsDoc.items}
+                      professorMessages={professorMessagesDoc.items}
+                      statistics={statistics}
+                      onRefreshSiteContent={loadSiteContent}
+                    />
+                  }
+                />
+                <Route
+                  path="/superadmin"
+                  element={
+                    <SuperadminPortalPage
                       settings={settings}
                       statistics={statistics}
                       contactInfo={contactInfo}
@@ -250,7 +255,6 @@ export default function App() {
                     />
                   }
                 />
-                <Route path="/admin" element={<AdminCoordinatorPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>

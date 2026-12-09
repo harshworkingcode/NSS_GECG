@@ -1,14 +1,33 @@
 // Authenticated API client helpers for /admin and /superadmin portals.
 // Tokens are kept strictly in memory (plus server-issued HttpOnly cookie) and never stored in localStorage.
 
-let inMemoryPortalToken: string | null = null;
+export type ActivePortalRole = 'admin' | 'superadmin';
 
-export function setInMemoryPortalToken(token: string | null): void {
+let inMemoryPortalToken: string | null = null;
+let inMemoryPortalRole: ActivePortalRole | null = null;
+
+export function setInMemoryPortalToken(
+  token: string | null,
+  role?: ActivePortalRole | null
+): void {
   inMemoryPortalToken = token && token.trim() ? token.trim() : null;
+  if (role !== undefined) {
+    inMemoryPortalRole = role;
+  } else if (!inMemoryPortalToken) {
+    inMemoryPortalRole = null;
+  }
+}
+
+export function setInMemoryPortalRole(role: ActivePortalRole | null): void {
+  inMemoryPortalRole = role;
 }
 
 export function getInMemoryPortalToken(): string | null {
   return inMemoryPortalToken;
+}
+
+export function getInMemoryPortalRole(): ActivePortalRole | null {
+  return inMemoryPortalRole;
 }
 
 export async function portalFetch<T = unknown>(

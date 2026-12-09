@@ -417,63 +417,14 @@ function scheduleAnalyticsPersist(): void {
 }
 
 // ============================================================================
-// COORDINATOR PASSCODE AUTH & SERVICE HOURS STORE (.data/)
+// COORDINATOR SERVICE HOURS STORE (.data/)
 // ============================================================================
 
-const COORDINATOR_AUTH_FILE_PATH = path.join(ANALYTICS_DATA_DIR, 'coordinator-auth.json');
 const COORDINATOR_HOURS_FILE_PATH = path.join(ANALYTICS_DATA_DIR, 'coordinator-hours.json');
-const COORDINATOR_TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
-
-interface PersistedCoordinatorAuth {
-  passcodeSalt: string;
-  passcodeHash: string;
-  tokenSigningSecret: string;
-  updatedAt: string;
-}
 
 interface PersistedCoordinatorHoursStore {
   entries: CoordinatorHourEntry[];
   updatedAt: string;
-}
-
-function loadCoordinatorAuthState(): PersistedCoordinatorAuth {
-  try {
-    if (fs.existsSync(COORDINATOR_AUTH_FILE_PATH)) {
-      const raw = JSON.parse(
-        fs.readFileSync(COORDINATOR_AUTH_FILE_PATH, 'utf8')
-      ) as Partial<PersistedCoordinatorAuth>;
-      const secret =
-        typeof raw.tokenSigningSecret === 'string' && raw.tokenSigningSecret.length >= 64
-          ? raw.tokenSigningSecret
-          : crypto.randomBytes(32).toString('hex');
-      const state: PersistedCoordinatorAuth = {
-        passcodeSalt: typeof raw.passcodeSalt === 'string' ? raw.passcodeSalt : '',
-        passcodeHash: typeof raw.passcodeHash === 'string' ? raw.passcodeHash : '',
-        tokenSigningSecret: secret,
-        updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
-      };
-      if (secret !== raw.tokenSigningSecret) {
-        fs.mkdirSync(ANALYTICS_DATA_DIR, { recursive: true });
-        fs.writeFileSync(COORDINATOR_AUTH_FILE_PATH, JSON.stringify(state), 'utf8');
-      }
-      return state;
-    }
-  } catch {
-    // Fall through to fresh auth state initialization
-  }
-  const initialState: PersistedCoordinatorAuth = {
-    passcodeSalt: '',
-    passcodeHash: '',
-    tokenSigningSecret: crypto.randomBytes(32).toString('hex'),
-    updatedAt: new Date().toISOString(),
-  };
-  try {
-    fs.mkdirSync(ANALYTICS_DATA_DIR, { recursive: true });
-    fs.writeFileSync(COORDINATOR_AUTH_FILE_PATH, JSON.stringify(initialState), 'utf8');
-  } catch {
-    // Ephemeral fallback if disk is read-only
-  }
-  return initialState;
 }
 
 function loadCoordinatorHoursStore(): PersistedCoordinatorHoursStore {
@@ -512,25 +463,8 @@ function loadCoordinatorHoursStore(): PersistedCoordinatorHoursStore {
   }
 }
 
-const coordinatorAuthState: PersistedCoordinatorAuth = loadCoordinatorAuthState();
 const coordinatorHoursStore: PersistedCoordinatorHoursStore = loadCoordinatorHoursStore();
-let coordinatorAuthWriteQueue: Promise<void> = Promise.resolve();
 let coordinatorHoursWriteQueue: Promise<void> = Promise.resolve();
-
-function persistCoordinatorAuth(): Promise<void> {
-  const snapshot = JSON.stringify(coordinatorAuthState);
-  coordinatorAuthWriteQueue = coordinatorAuthWriteQueue
-    .then(async () => {
-      await fs.promises.mkdir(ANALYTICS_DATA_DIR, { recursive: true });
-      const tmpFile = `${COORDINATOR_AUTH_FILE_PATH}.tmp`;
-      await fs.promises.writeFile(tmpFile, snapshot, 'utf8');
-      await fs.promises.rename(tmpFile, COORDINATOR_AUTH_FILE_PATH);
-    })
-    .catch((err) => {
-      console.error('Failed to persist coordinator auth config:', err);
-    });
-  return coordinatorAuthWriteQueue;
-}
 
 function persistCoordinatorHours(): Promise<void> {
   const snapshot = JSON.stringify(coordinatorHoursStore);
@@ -545,98 +479,6 @@ function persistCoordinatorHours(): Promise<void> {
       console.error('Failed to persist coordinator hours store:', err);
     });
   return coordinatorHoursWriteQueue;
-}
-
-function getCoordinatorPasscodePolicy(): {
-  configured: boolean;
-  source: 'env' | 'setup' | 'unconfigured';
-} {
-  const envPasscode = (process.env.NSS_COORDINATOR_PASSCODE || '').trim();
-  if (envPasscode.length > 0) {
-    return { configured: true, source: 'env' };
-  }
-  if (coordinatorAuthState.passcodeHash && coordinatorAuthState.passcodeSalt) {
-    return { configured: true, source: 'setup' };
-  }
-  return { configured: false, source: 'unconfigured' };
-}
-
-function hashCoordinatorPasscode(password: string): { salt: string; hash: string } {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
-  return { salt, hash: derived };
-}
-
-function verifyCoordinatorPasscode(candidate: string): boolean {
-  const policy = getCoordinatorPasscodePolicy();
-  if (!policy.configured) return false;
-  if (policy.source === 'env') {
-    const envPasscode = (process.env.NSS_COORDINATOR_PASSCODE || '').trim();
-    return timingSafeSecretEqual(candidate, envPasscode);
-  }
-  try {
-    const expectedBuf = Buffer.from(coordinatorAuthState.passcodeHash, 'hex');
-    const derivedBuf = crypto.scryptSync(candidate, coordinatorAuthState.passcodeSalt, 64);
-    return expectedBuf.length === derivedBuf.length && crypto.timingSafeEqual(derivedBuf, expectedBuf);
-  } catch {
-    return false;
-  }
-}
-
-function issueCoordinatorSessionToken(): { token: string; expiresAt: string } {
-  const now = Date.now();
-  const exp = now + COORDINATOR_TOKEN_TTL_MS;
-  const payload = {
-    role: 'coordinator' as const,
-    iat: now,
-    exp,
-    jti: crypto.randomUUID(),
-  };
-  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', coordinatorAuthState.tokenSigningSecret)
-    .update(encodedPayload)
-    .digest('base64url');
-  return {
-    token: `${encodedPayload}.${sig}`,
-    expiresAt: new Date(exp).toISOString(),
-  };
-}
-
-function verifyCoordinatorSessionToken(token: string | null): boolean {
-  if (!token) return false;
-  const parts = token.split('.');
-  if (parts.length !== 2) return false;
-  const [encodedPayload, providedSig] = parts;
-  if (!encodedPayload || !providedSig) return false;
-  try {
-    const expectedSig = crypto
-      .createHmac('sha256', coordinatorAuthState.tokenSigningSecret)
-      .update(encodedPayload)
-      .digest('base64url');
-    const sigBuf = Buffer.from(providedSig, 'utf8');
-    const expBuf = Buffer.from(expectedSig, 'utf8');
-    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-      return false;
-    }
-    const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as {
-      role?: string;
-      exp?: number;
-    };
-    return parsed.role === 'coordinator' && typeof parsed.exp === 'number' && parsed.exp > Date.now();
-  } catch {
-    return false;
-  }
-}
-
-function requireCoordinatorAuth(req: express.Request, res: express.Response): boolean {
-  res.setHeader('Cache-Control', 'no-store');
-  const token = extractBearerToken(req);
-  if (!verifyCoordinatorSessionToken(token)) {
-    res.status(401).json({ error: 'Coordinator password session required or expired. Please unlock /admin again.' });
-    return false;
-  }
-  return true;
 }
 
 function makeCoordinatorEntryId(): string {

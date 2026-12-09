@@ -18,7 +18,6 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
-import { useAuth } from '../firebase/AuthContext';
 import { useMyHoursModal } from '../context/MyHoursModalContext';
 import {
   DEFAULT_SETTINGS,
@@ -46,7 +45,6 @@ interface MyHoursPageProps {
 
 export const MyHoursPage: React.FC<MyHoursPageProps> = ({ settings = DEFAULT_SETTINGS }) => {
   const { t, pickText } = useI18n();
-  const { user, isStaff, loading: authLoading } = useAuth();
   const { openModal } = useMyHoursModal();
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -226,31 +224,6 @@ export const MyHoursPage: React.FC<MyHoursPageProps> = ({ settings = DEFAULT_SET
       </section>
 
       <section className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6">
-        {!authLoading && user && user.emailVerified && isStaff && (
-          <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-lg bg-[#14213D] text-white flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-              </div>
-              <div>
-                <h2 className="font-heading text-lg font-bold text-[#14213D]">
-                  {t.myHours.staffNoticeTitle}
-                </h2>
-                <p className="mt-1 text-sm text-[#4B5563] leading-relaxed">
-                  {t.myHours.staffNoticeBody}
-                </p>
-              </div>
-            </div>
-            <Link
-              to="/admin/dashboard"
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#14213D] text-white text-xs font-semibold rounded-md hover:bg-[#D71920] transition-colors shrink-0"
-            >
-              <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{t.myHours.openAdminConsole}</span>
-            </Link>
-          </div>
-        )}
-
         {/* Loading State */}
         {loadingLedger && (
           <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
