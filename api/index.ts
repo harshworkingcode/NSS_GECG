@@ -43,10 +43,11 @@ export default async function handler(
     });
   } catch (err) {
     console.error('Vercel API handler error:', err);
+    const details = err instanceof Error ? err.message : String(err || 'Unknown error');
     if (!res.headersSent && !res.writableEnded) {
       res.statusCode = 500;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.end(JSON.stringify({ error: 'Internal server error.' }));
+      res.end(JSON.stringify({ error: 'Internal server error.', details }));
     }
   }
 }

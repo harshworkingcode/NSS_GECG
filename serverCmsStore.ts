@@ -6,9 +6,10 @@ import {
   normalizeAdminPermissionMap,
   type AdminPermissionMap,
 } from './src/utils/adminPermissions.ts';
-import type {
-  AdminAccountRecord,
-  SuperadminSetupRecord,
+import {
+  resolveStatelessSigningSecret,
+  type AdminAccountRecord,
+  type SuperadminSetupRecord,
 } from './src/utils/rbacAuth.ts';
 
 export const ALLOWED_SITE_CONTENT_KEYS = new Set([
@@ -79,21 +80,25 @@ export interface PersistedCmsStore {
 export interface StoreManagerOptions {
   fallbackSigningSecret?: string;
   seedDataDir?: string;
+  projectId?: string;
 }
 
-function resolveEnvSigningSecret(): string | null {
-  const raw = String(process.env.PORTAL_TOKEN_SECRET || process.env.TOKEN_SIGNING_SECRET || '').trim();
-  if (raw.length < 16) return null;
-  return crypto
-    .createHmac('sha256', 'nss-gec-godda-portal-token-v1')
-    .update(raw)
-    .digest('hex');
+function resolveEnvSigningSecret(projectId?: string): string | null {
+  return resolveStatelessSigningSecret({
+    sessionSecret: process.env.SESSION_SECRET,
+    portalTokenSecret: process.env.PORTAL_TOKEN_SECRET,
+    tokenSigningSecret: process.env.TOKEN_SIGNING_SECRET,
+    superadminPassword: process.env.SUPERADMIN_PASSWORD,
+    superadminEmail: process.env.SUPERADMIN_EMAIL,
+    projectId,
+  });
 }
 
 export function createStoreManager(dataDir: string, options: StoreManagerOptions = {}) {
   const rbacFilePath = path.join(dataDir, 'rbac-config.json');
   const cmsFilePath = path.join(dataDir, 'cms-store.json');
   const uploadsDir = path.join(dataDir, 'uploads');
+  const isVercel = Boolean(process.env.VERCEL) || Boolean(process.env.VERCEL_ENV);
 
   const resolveReadableFile = (filename: string): string | null => {
     const primary = path.join(dataDir, filename);
@@ -106,7 +111,7 @@ export function createStoreManager(dataDir: string, options: StoreManagerOptions
   };
 
   const loadRbacConfig = (): PersistedRbacConfig => {
-    const envSigningSecret = resolveEnvSigningSecret();
+    const envSigningSecret = resolveEnvSigningSecret(options.projectId);
     try {
       const existingPath = resolveReadableFile('rbac-config.json');
       if (existingPath) {
@@ -131,7 +136,7 @@ export function createStoreManager(dataDir: string, options: StoreManagerOptions
           ),
           updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
         };
-        if (!envSigningSecret && !persistedSecret) {
+        if (!envSigningSecret && !persistedSecret && !isVercel && !options.fallbackSigningSecret) {
           try {
             fs.mkdirSync(dataDir, { recursive: true });
             fs.writeFileSync(rbacFilePath, JSON.stringify(config), 'utf8');
@@ -156,11 +161,13 @@ export function createStoreManager(dataDir: string, options: StoreManagerOptions
       adminPermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
       updatedAt: new Date().toISOString(),
     };
-    try {
-      fs.mkdirSync(dataDir, { recursive: true });
-      fs.writeFileSync(rbacFilePath, JSON.stringify(fresh), 'utf8');
-    } catch {
-      // Memory fallback if directory not writable
+    if (!envSigningSecret && !isVercel && !options.fallbackSigningSecret) {
+      try {
+        fs.mkdirSync(dataDir, { recursive: true });
+        fs.writeFileSync(rbacFilePath, JSON.stringify(fresh), 'utf8');
+      } catch {
+        // Memory fallback if directory not writable
+      }
     }
     return fresh;
   };

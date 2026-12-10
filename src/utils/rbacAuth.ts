@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import {
+  normalizeAdminPermissionMap,
   normalizeAdminPermissionOverrides,
+  type AdminPermissionMap,
   type AdminPermissionOverrides,
 } from './adminPermissions.ts';
 
@@ -44,10 +46,44 @@ export interface PortalTokenPayload {
   iat: number;
   exp: number;
   jti: string;
+  adminId?: string;
+  displayName?: string;
+  permissions?: AdminPermissionMap;
 }
 
 export const PORTAL_SESSION_COOKIE_NAME = 'nss_portal_session';
 export const PORTAL_TOKEN_TTL_MS = 8 * 60 * 60 * 1000;
+
+export function resolveStatelessSigningSecret(params: {
+  sessionSecret?: string;
+  portalTokenSecret?: string;
+  tokenSigningSecret?: string;
+  superadminPassword?: string;
+  superadminEmail?: string;
+  projectId?: string;
+}): string | null {
+  const explicitSecret = String(
+    params.sessionSecret ||
+      params.portalTokenSecret ||
+      params.tokenSigningSecret ||
+      ''
+  ).trim();
+  if (explicitSecret.length > 0) {
+    return crypto
+      .createHmac('sha256', 'nss-gec-godda-session-secret-v1')
+      .update(explicitSecret)
+      .digest('hex');
+  }
+  const superadminPassword = String(params.superadminPassword || '').trim();
+  if (superadminPassword.length > 0) {
+    const material = `${superadminPassword}|${normalizeEmail(params.superadminEmail || '')}|${String(params.projectId || '').trim()}`;
+    return crypto
+      .createHmac('sha256', 'nss-gec-godda-superadmin-derived-secret-v1')
+      .update(material)
+      .digest('hex');
+  }
+  return null;
+}
 
 export function normalizeAdminId(raw: string): string {
   return String(raw || '').trim().toUpperCase();
@@ -150,6 +186,9 @@ export function issuePortalToken(params: {
   signingSecret: string;
   ttlMs?: number;
   nowMs?: number;
+  adminId?: string;
+  displayName?: string;
+  permissions?: AdminPermissionMap;
 }): { token: string; expiresAt: string; payload: PortalTokenPayload } {
   const now = params.nowMs ?? Date.now();
   const ttl = params.ttlMs ?? PORTAL_TOKEN_TTL_MS;
@@ -160,6 +199,9 @@ export function issuePortalToken(params: {
     iat: now,
     exp,
     jti: crypto.randomUUID(),
+    ...(params.adminId ? { adminId: params.adminId } : {}),
+    ...(params.displayName ? { displayName: params.displayName } : {}),
+    ...(params.permissions ? { permissions: params.permissions } : {}),
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
@@ -209,6 +251,15 @@ export function verifyPortalToken(params: {
         iat: Number(parsed.iat || 0),
         exp: parsed.exp,
         jti: String(parsed.jti || ''),
+        ...(typeof parsed.adminId === 'string' && parsed.adminId.trim()
+          ? { adminId: parsed.adminId.trim() }
+          : {}),
+        ...(typeof parsed.displayName === 'string' && parsed.displayName.trim()
+          ? { displayName: parsed.displayName.trim() }
+          : {}),
+        ...(parsed.permissions && typeof parsed.permissions === 'object'
+          ? { permissions: normalizeAdminPermissionMap(parsed.permissions) }
+          : {}),
       },
     };
   } catch {

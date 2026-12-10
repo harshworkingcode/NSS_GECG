@@ -66,6 +66,7 @@ import {
   PORTAL_SESSION_COOKIE_NAME,
   PORTAL_TOKEN_TTL_MS,
   resolveSafeUploadFilename,
+  resolveStatelessSigningSecret,
   resolveSuperadminPolicy,
   toPublicAdminSummary,
   verifyPortalToken,
@@ -179,7 +180,7 @@ function decodeFirestoreFields(fields?: Record<string, FirestoreRestValue>): Rec
 }
 
 export function isVercelRuntime(): boolean {
-  return process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
+  return Boolean(process.env.VERCEL) || Boolean(process.env.VERCEL_ENV);
 }
 
 const BUNDLED_DATA_DIR = path.resolve(__dirname, '.data');
@@ -190,7 +191,8 @@ function resolveRuntimeDataDir(): string {
     return path.resolve(customDir);
   }
   if (isVercelRuntime()) {
-    const tmpDataDir = path.join(os.tmpdir(), 'nss-gec-godda-data');
+    const tmpBase = os.tmpdir() || '/tmp';
+    const tmpDataDir = path.join(tmpBase, 'nss-gec-godda-data');
     try {
       fs.mkdirSync(tmpDataDir, { recursive: true });
       if (fs.existsSync(BUNDLED_DATA_DIR)) {
@@ -216,14 +218,20 @@ function resolveRuntimeDataDir(): string {
 }
 
 function resolveServerlessFallbackSecret(): string | undefined {
+  const envDerived = resolveStatelessSigningSecret({
+    sessionSecret: process.env.SESSION_SECRET,
+    portalTokenSecret: process.env.PORTAL_TOKEN_SECRET,
+    tokenSigningSecret: process.env.TOKEN_SIGNING_SECRET,
+    superadminPassword: process.env.SUPERADMIN_PASSWORD,
+    superadminEmail: process.env.SUPERADMIN_EMAIL,
+    projectId: FIREBASE_PROJECT_ID,
+  });
+  if (envDerived) return envDerived;
   if (!isVercelRuntime()) return undefined;
   const seedMaterial = [
-    process.env.PORTAL_TOKEN_SECRET || '',
-    process.env.TOKEN_SIGNING_SECRET || '',
-    process.env.SUPERADMIN_PASSWORD || '',
-    process.env.SUPERADMIN_EMAIL || '',
     process.env.RAZORPAY_KEY_SECRET || '',
     process.env.VERCEL_PROJECT_ID || '',
+    process.env.VERCEL_URL || '',
     FIREBASE_PROJECT_ID || '',
   ].join('|');
   return crypto
@@ -246,7 +254,21 @@ const ANALYTICS_DATA_DIR = resolveRuntimeDataDir();
 const storeMgr = createStoreManager(ANALYTICS_DATA_DIR, {
   fallbackSigningSecret: resolveServerlessFallbackSecret(),
   seedDataDir: BUNDLED_DATA_DIR,
+  projectId: FIREBASE_PROJECT_ID,
 });
+
+function getPortalTokenSigningSecret(): string {
+  return (
+    resolveStatelessSigningSecret({
+      sessionSecret: process.env.SESSION_SECRET,
+      portalTokenSecret: process.env.PORTAL_TOKEN_SECRET,
+      tokenSigningSecret: process.env.TOKEN_SIGNING_SECRET,
+      superadminPassword: process.env.SUPERADMIN_PASSWORD,
+      superadminEmail: process.env.SUPERADMIN_EMAIL,
+      projectId: FIREBASE_PROJECT_ID,
+    }) || storeMgr.rbacConfig.tokenSigningSecret
+  );
+}
 
 async function fetchPublicStoreSettings(): Promise<StoreSettings> {
   let merged = { ...DEFAULT_SERVER_STORE_SETTINGS };
@@ -423,6 +445,10 @@ function isCompressibleContentType(contentType: string): boolean {
 }
 
 function gzipResponseMiddleware(req: express.Request, res: express.Response, next: express.NextFunction): void {
+  if (isVercelRuntime()) {
+    next();
+    return;
+  }
   const acceptEncoding = String(req.headers['accept-encoding'] || '');
   if (!acceptEncoding.includes('gzip')) {
     next();
@@ -456,7 +482,42 @@ function gzipResponseMiddleware(req: express.Request, res: express.Response, nex
 }
 
 function resolveClientIp(req: express.Request): string {
-  return req.ip || req.socket.remoteAddress || 'unknown';
+  const fwd = req.headers['x-forwarded-for'];
+  const fwdIp = Array.isArray(fwd)
+    ? String(fwd[0] || '').trim()
+    : typeof fwd === 'string'
+      ? fwd.split(',')[0]?.trim() || ''
+      : '';
+  if (fwdIp) return fwdIp;
+  const realIp = String(
+    req.headers['x-real-ip'] || req.headers['x-vercel-forwarded-for'] || ''
+  )
+    .split(',')[0]
+    ?.trim();
+  if (realIp) return realIp;
+  const socketAddr = req.socket?.remoteAddress;
+  if (socketAddr) {
+    try {
+      return req.ip || socketAddr;
+    } catch {
+      return socketAddr;
+    }
+  }
+  return 'unknown';
+}
+
+function isRequestHttps(req: express.Request): boolean {
+  if (String(req.headers['x-forwarded-proto'] || '').includes('https')) {
+    return true;
+  }
+  if ((req.socket as { encrypted?: boolean } | undefined)?.encrypted) {
+    return true;
+  }
+  try {
+    return Boolean(req.socket && req.secure);
+  } catch {
+    return false;
+  }
 }
 
 const ANALYTICS_FILE_PATH = path.join(ANALYTICS_DATA_DIR, 'visitor-analytics.json');
@@ -590,6 +651,7 @@ interface VerifiedPortalSession {
   subject: string;
   displayName?: string;
   adminRecordId?: string;
+  tokenPermissions?: AdminPermissionMap;
   expiresAt: string;
 }
 
@@ -610,7 +672,7 @@ function getActiveSuperadminPolicy() {
 }
 
 function setPortalSessionCookie(req: express.Request, res: express.Response, token: string): void {
-  const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https');
+  const isHttps = isRequestHttps(req);
   const maxAgeSec = Math.floor(PORTAL_TOKEN_TTL_MS / 1000);
   const cookieAttrs = isHttps
     ? `${PORTAL_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`
@@ -619,7 +681,7 @@ function setPortalSessionCookie(req: express.Request, res: express.Response, tok
 }
 
 function clearPortalSessionCookie(req: express.Request, res: express.Response): void {
-  const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https');
+  const isHttps = isRequestHttps(req);
   const cookieAttrs = isHttps
     ? `${PORTAL_SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
     : `${PORTAL_SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
@@ -635,7 +697,7 @@ function extractPortalSession(req: express.Request): VerifiedPortalSession | nul
 
   const verified = verifyPortalToken({
     token: candidateToken,
-    signingSecret: storeMgr.rbacConfig.tokenSigningSecret,
+    signingSecret: getPortalTokenSigningSecret(),
   });
   if (!verified.valid) return null;
 
@@ -657,16 +719,29 @@ function extractPortalSession(req: express.Request): VerifiedPortalSession | nul
     const acc = storeMgr.rbacConfig.adminAccounts.find(
       (a) => a.id === sub || normalizeAdminId(a.adminId) === normalizeAdminId(sub)
     );
-    if (!acc || acc.disabled) {
-      return null;
+    if (acc) {
+      if (acc.disabled) {
+        return null;
+      }
+      return {
+        role: 'admin',
+        subject: acc.adminId,
+        displayName: acc.displayName,
+        adminRecordId: acc.id,
+        expiresAt: new Date(exp).toISOString(),
+      };
     }
-    return {
-      role: 'admin',
-      subject: acc.adminId,
-      displayName: acc.displayName,
-      adminRecordId: acc.id,
-      expiresAt: new Date(exp).toISOString(),
-    };
+    if (isVercelRuntime() && verified.payload.adminId) {
+      return {
+        role: 'admin',
+        subject: verified.payload.adminId,
+        displayName: verified.payload.displayName || verified.payload.adminId,
+        adminRecordId: sub,
+        tokenPermissions: verified.payload.permissions,
+        expiresAt: new Date(exp).toISOString(),
+      };
+    }
+    return null;
   }
 
   return null;
@@ -733,6 +808,9 @@ function resolveSessionEffectivePermissions(
       (session.adminRecordId && a.id === session.adminRecordId) ||
       normalizeAdminId(a.adminId) === normalizeAdminId(session.subject)
   );
+  if (!acc && session.tokenPermissions) {
+    return normalizeAdminPermissionMap(session.tokenPermissions, storeMgr.rbacConfig.adminPermissions);
+  }
   return resolveEffectiveAdminPermissions(
     storeMgr.rbacConfig.adminPermissions,
     acc?.permissionOverrides
@@ -871,12 +949,18 @@ export async function createServerApp(
       return;
     }
     if (req.body !== undefined) {
-      if (typeof req.body === 'string' && /json/i.test(String(req.headers['content-type'] || ''))) {
-        try {
-          req.body = req.body.trim() ? JSON.parse(req.body) : {};
-        } catch {
-          res.status(400).json({ error: 'Invalid JSON request body.' });
-          return;
+      if (Buffer.isBuffer(req.body) || typeof req.body === 'string') {
+        const textBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : req.body;
+        if (/json/i.test(String(req.headers['content-type'] || '')) || textBody.trim().startsWith('{')) {
+          try {
+            req.body = textBody.trim() ? JSON.parse(textBody) : {};
+          } catch (err) {
+            res.status(400).json({
+              error: 'Invalid JSON request body.',
+              details: err instanceof Error ? err.message : String(err),
+            });
+            return;
+          }
         }
       }
       rawReq._body = true;
@@ -995,7 +1079,7 @@ export async function createServerApp(
 
     const visitorId = hasValidCookie ? existingCookie : crypto.randomUUID().replace(/-/g, '_');
     if (!hasValidCookie) {
-      const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').includes('https');
+      const isHttps = isRequestHttps(req);
       const cookieAttrs = isHttps
         ? `${VISITOR_COOKIE_NAME}=${encodeURIComponent(visitorId)}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=None; Partitioned`
         : `${VISITOR_COOKIE_NAME}=${encodeURIComponent(visitorId)}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`;
@@ -1448,233 +1532,273 @@ export async function createServerApp(
   // ============================================================================
 
   app.get('/api/auth/session', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const session = extractPortalSession(req);
-    if (!session) {
-      res.json({ authenticated: false });
-      return;
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const session = extractPortalSession(req);
+      if (!session) {
+        res.json({ authenticated: false });
+        return;
+      }
+      res.json({
+        authenticated: true,
+        role: session.role,
+        subject: session.subject,
+        displayName: session.displayName || session.subject,
+        permissions: resolveSessionEffectivePermissions(session),
+        expiresAt: session.expiresAt,
+      });
+    } catch (err) {
+      const details = err instanceof Error ? err.message : String(err);
+      console.error('Auth session verification error:', err);
+      res.status(500).json({ error: 'Unable to verify session.', details });
     }
-    res.json({
-      authenticated: true,
-      role: session.role,
-      subject: session.subject,
-      displayName: session.displayName || session.subject,
-      permissions: resolveSessionEffectivePermissions(session),
-      expiresAt: session.expiresAt,
-    });
   });
 
   app.post('/api/auth/logout', (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    clearPortalSessionCookie(req, res);
-    res.json({ ok: true });
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      clearPortalSessionCookie(req, res);
+      res.json({ ok: true });
+    } catch (err) {
+      const details = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ error: 'Logout failed.', details });
+    }
   });
 
   app.get('/api/admin/auth/status', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const activeCount = storeMgr.rbacConfig.adminAccounts.filter((a) => !a.disabled).length;
-    res.json({
-      hasActiveAdmins: activeCount > 0,
-      activeAdminCount: activeCount,
-    });
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const activeCount = storeMgr.rbacConfig.adminAccounts.filter((a) => !a.disabled).length;
+      res.json({
+        hasActiveAdmins: activeCount > 0,
+        activeAdminCount: activeCount,
+      });
+    } catch (err) {
+      const details = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ error: 'Unable to inspect admin auth status.', details });
+    }
   });
 
-  const handleAdminLogin: express.RequestHandler = async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const clientIp = resolveClientIp(req);
-    const rateDecision = limiter.checkAndRecord(`admin_portal_login:${clientIp}`, 10, 15 * 60 * 1000);
-    if (!rateDecision.allowed) {
-      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
-      res.status(429).json({
-        error: `Too many login attempts. Wait ${rateDecision.retryAfterSeconds} seconds before trying again.`,
-      });
-      return;
-    }
+  const handleAdminLogin: express.RequestHandler = (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const clientIp = resolveClientIp(req);
+      const rateDecision = limiter.checkAndRecord(`admin_portal_login:${clientIp}`, 10, 15 * 60 * 1000);
+      if (!rateDecision.allowed) {
+        res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+        res.status(429).json({
+          error: `Too many login attempts. Wait ${rateDecision.retryAfterSeconds} seconds before trying again.`,
+        });
+        return;
+      }
 
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
-      adminId?: unknown;
-      passcode?: unknown;
-    };
-    const adminId = normalizeAdminId(String(body.adminId || ''));
-    const passcode = typeof body.passcode === 'string' ? body.passcode : '';
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+        adminId?: unknown;
+        passcode?: unknown;
+      };
+      const adminId = normalizeAdminId(String(body.adminId || ''));
+      const passcode = typeof body.passcode === 'string' ? body.passcode : '';
 
-    if (!adminId || !isValidAdminId(adminId) || !passcode) {
-      res.status(401).json({ error: 'Invalid Admin ID or Admin Passcode.' });
-      return;
-    }
+      if (!adminId || !isValidAdminId(adminId) || !passcode) {
+        res.status(401).json({ error: 'Invalid Admin ID or Admin Passcode.' });
+        return;
+      }
 
-    const account = storeMgr.rbacConfig.adminAccounts.find(
-      (a) => normalizeAdminId(a.adminId) === adminId
-    );
-    if (!account || account.disabled) {
-      res.status(401).json({ error: 'Invalid Admin ID, account disabled, or wrong passcode.' });
-      return;
-    }
+      const account = storeMgr.rbacConfig.adminAccounts.find(
+        (a) => normalizeAdminId(a.adminId) === adminId
+      );
+      if (!account || account.disabled) {
+        res.status(401).json({ error: 'Invalid Admin ID, account disabled, or wrong passcode.' });
+        return;
+      }
 
-    const valid = verifySecretScrypt(passcode, account.passcodeSalt, account.passcodeHash);
-    if (!valid) {
-      res.status(401).json({ error: 'Invalid Admin ID or Admin Passcode.' });
-      return;
-    }
+      const valid = verifySecretScrypt(passcode, account.passcodeSalt, account.passcodeHash);
+      if (!valid) {
+        res.status(401).json({ error: 'Invalid Admin ID or Admin Passcode.' });
+        return;
+      }
 
-    account.lastLoginAt = new Date().toISOString();
-    await storeMgr.persistRbac();
-
-    const issued = issuePortalToken({
-      role: 'admin',
-      subject: account.id,
-      signingSecret: storeMgr.rbacConfig.tokenSigningSecret,
-    });
-    setPortalSessionCookie(req, res, issued.token);
-
-    res.json({
-      authenticated: true,
-      role: 'admin',
-      subject: account.adminId,
-      displayName: account.displayName,
-      permissions: resolveEffectiveAdminPermissions(
+      const effectivePermissions = resolveEffectiveAdminPermissions(
         storeMgr.rbacConfig.adminPermissions,
         account.permissionOverrides
-      ),
-      token: issued.token,
-      expiresAt: issued.expiresAt,
-    });
+      );
+      const issued = issuePortalToken({
+        role: 'admin',
+        subject: account.id,
+        signingSecret: getPortalTokenSigningSecret(),
+        adminId: account.adminId,
+        displayName: account.displayName,
+        permissions: effectivePermissions,
+      });
+      setPortalSessionCookie(req, res, issued.token);
+
+      res.json({
+        authenticated: true,
+        role: 'admin',
+        subject: account.adminId,
+        displayName: account.displayName,
+        permissions: effectivePermissions,
+        token: issued.token,
+        expiresAt: issued.expiresAt,
+      });
+    } catch (err) {
+      const details = err instanceof Error ? err.message : String(err);
+      console.error('Admin login error:', err);
+      res.status(500).json({ error: 'Admin sign-in failed.', details });
+    }
   };
   app.post('/api/admin/login', handleAdminLogin);
   app.post('/api/admin/auth/login', handleAdminLogin);
 
   app.get('/api/superadmin/auth/status', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const policy = getActiveSuperadminPolicy();
-    res.json({
-      configured: policy.configured,
-      source: policy.source,
-    });
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const policy = getActiveSuperadminPolicy();
+      res.json({
+        configured: policy.configured,
+        source: policy.source,
+      });
+    } catch (err) {
+      const details = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ error: 'Unable to inspect superadmin auth status.', details });
+    }
   });
 
   const handleSuperadminSetup: express.RequestHandler = async (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const clientIp = resolveClientIp(req);
-    const rateDecision = limiter.checkAndRecord(`superadmin_setup:${clientIp}`, 10, 15 * 60 * 1000);
-    if (!rateDecision.allowed) {
-      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
-      res.status(429).json({
-        error: `Too many setup attempts. Wait ${rateDecision.retryAfterSeconds} seconds.`,
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const clientIp = resolveClientIp(req);
+      const rateDecision = limiter.checkAndRecord(`superadmin_setup:${clientIp}`, 10, 15 * 60 * 1000);
+      if (!rateDecision.allowed) {
+        res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+        res.status(429).json({
+          error: `Too many setup attempts. Wait ${rateDecision.retryAfterSeconds} seconds.`,
+        });
+        return;
+      }
+
+      const policy = getActiveSuperadminPolicy();
+      if (policy.configured) {
+        res.status(409).json({
+          error: 'Superadmin credentials are already configured and locked. Please sign in.',
+        });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+        email?: unknown;
+        password?: unknown;
+      };
+      const email = normalizeEmail(String(body.email || ''));
+      const password = typeof body.password === 'string' ? body.password : '';
+
+      if (!isValidEmail(email)) {
+        res.status(400).json({ error: 'Enter a valid Superadmin email address.' });
+        return;
+      }
+      if (password.length < 8 || password.length > 128) {
+        res.status(400).json({ error: 'Superadmin password must be between 8 and 128 characters.' });
+        return;
+      }
+
+      const { salt, hash } = hashSecretScrypt(password);
+      const nowIso = new Date().toISOString();
+      storeMgr.rbacConfig.superadminSetup = {
+        email,
+        passwordSalt: salt,
+        passwordHash: hash,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      await storeMgr.persistRbac();
+
+      const issued = issuePortalToken({
+        role: 'superadmin',
+        subject: email,
+        signingSecret: getPortalTokenSigningSecret(),
       });
-      return;
-    }
+      setPortalSessionCookie(req, res, issued.token);
 
-    const policy = getActiveSuperadminPolicy();
-    if (policy.configured) {
-      res.status(409).json({
-        error: 'Superadmin credentials are already configured and locked. Please sign in.',
+      res.json({
+        authenticated: true,
+        role: 'superadmin',
+        subject: email,
+        displayName: 'Superadmin',
+        token: issued.token,
+        expiresAt: issued.expiresAt,
+        source: 'setup',
       });
-      return;
+    } catch (err) {
+      const details = err instanceof Error ? err.message : String(err);
+      console.error('Superadmin setup error:', err);
+      res.status(500).json({ error: 'Superadmin setup failed.', details });
     }
-
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
-      email?: unknown;
-      password?: unknown;
-    };
-    const email = normalizeEmail(String(body.email || ''));
-    const password = typeof body.password === 'string' ? body.password : '';
-
-    if (!isValidEmail(email)) {
-      res.status(400).json({ error: 'Enter a valid Superadmin email address.' });
-      return;
-    }
-    if (password.length < 8 || password.length > 128) {
-      res.status(400).json({ error: 'Superadmin password must be between 8 and 128 characters.' });
-      return;
-    }
-
-    const { salt, hash } = hashSecretScrypt(password);
-    const nowIso = new Date().toISOString();
-    storeMgr.rbacConfig.superadminSetup = {
-      email,
-      passwordSalt: salt,
-      passwordHash: hash,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-    await storeMgr.persistRbac();
-
-    const issued = issuePortalToken({
-      role: 'superadmin',
-      subject: email,
-      signingSecret: storeMgr.rbacConfig.tokenSigningSecret,
-    });
-    setPortalSessionCookie(req, res, issued.token);
-
-    res.json({
-      authenticated: true,
-      role: 'superadmin',
-      subject: email,
-      displayName: 'Superadmin',
-      token: issued.token,
-      expiresAt: issued.expiresAt,
-      source: 'setup',
-    });
   };
   app.post('/api/superadmin/setup', handleSuperadminSetup);
   app.post('/api/superadmin/auth/setup', handleSuperadminSetup);
 
   const handleSuperadminLogin: express.RequestHandler = (req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const clientIp = resolveClientIp(req);
-    const rateDecision = limiter.checkAndRecord(`superadmin_login:${clientIp}`, 10, 15 * 60 * 1000);
-    if (!rateDecision.allowed) {
-      res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
-      res.status(429).json({
-        error: `Too many login attempts. Wait ${rateDecision.retryAfterSeconds} seconds before trying again.`,
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const clientIp = resolveClientIp(req);
+      const rateDecision = limiter.checkAndRecord(`superadmin_login:${clientIp}`, 10, 15 * 60 * 1000);
+      if (!rateDecision.allowed) {
+        res.setHeader('Retry-After', String(rateDecision.retryAfterSeconds));
+        res.status(429).json({
+          error: `Too many login attempts. Wait ${rateDecision.retryAfterSeconds} seconds before trying again.`,
+        });
+        return;
+      }
+
+      const policy = getActiveSuperadminPolicy();
+      if (!policy.configured || !policy.email) {
+        res.status(409).json({
+          error: 'Superadmin account is not set up yet. Complete initial setup first.',
+        });
+        return;
+      }
+
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+        email?: unknown;
+        password?: unknown;
+      };
+      const email = typeof body.email === 'string' ? body.email : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+      const { envEmail, envPassword } = getSuperadminEnvCredentials();
+
+      const ok = verifySuperadminCredentials({
+        email,
+        password,
+        envEmail,
+        envPassword,
+        setupRecord: storeMgr.rbacConfig.superadminSetup,
       });
-      return;
-    }
+      if (!ok) {
+        res.status(401).json({ error: 'Invalid Superadmin email or password.' });
+        return;
+      }
 
-    const policy = getActiveSuperadminPolicy();
-    if (!policy.configured || !policy.email) {
-      res.status(409).json({
-        error: 'Superadmin account is not set up yet. Complete initial setup first.',
+      const issued = issuePortalToken({
+        role: 'superadmin',
+        subject: policy.email,
+        signingSecret: getPortalTokenSigningSecret(),
       });
-      return;
+      setPortalSessionCookie(req, res, issued.token);
+
+      res.json({
+        authenticated: true,
+        role: 'superadmin',
+        subject: policy.email,
+        displayName: 'Superadmin',
+        token: issued.token,
+        expiresAt: issued.expiresAt,
+        source: policy.source,
+      });
+    } catch (err) {
+      const details = err instanceof Error ? err.message : String(err);
+      console.error('Superadmin login error:', err);
+      res.status(500).json({ error: 'Superadmin sign-in failed.', details });
     }
-
-    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
-      email?: unknown;
-      password?: unknown;
-    };
-    const email = typeof body.email === 'string' ? body.email : '';
-    const password = typeof body.password === 'string' ? body.password : '';
-    const { envEmail, envPassword } = getSuperadminEnvCredentials();
-
-    const ok = verifySuperadminCredentials({
-      email,
-      password,
-      envEmail,
-      envPassword,
-      setupRecord: storeMgr.rbacConfig.superadminSetup,
-    });
-    if (!ok) {
-      res.status(401).json({ error: 'Invalid Superadmin email or password.' });
-      return;
-    }
-
-    const issued = issuePortalToken({
-      role: 'superadmin',
-      subject: policy.email,
-      signingSecret: storeMgr.rbacConfig.tokenSigningSecret,
-    });
-    setPortalSessionCookie(req, res, issued.token);
-
-    res.json({
-      authenticated: true,
-      role: 'superadmin',
-      subject: policy.email,
-      displayName: 'Superadmin',
-      token: issued.token,
-      expiresAt: issued.expiresAt,
-      source: policy.source,
-    });
   };
   app.post('/api/superadmin/login', handleSuperadminLogin);
   app.post('/api/superadmin/auth/login', handleSuperadminLogin);
@@ -2764,14 +2888,16 @@ export async function createServerApp(
   });
 
   app.get('/robots.txt', (req, res) => {
-    const inferredOrigin = resolveEffectiveAppUrl() || `${req.protocol}://${req.get('host')}`;
+    const proto = isRequestHttps(req) ? 'https' : 'http';
+    const inferredOrigin = resolveEffectiveAppUrl() || `${proto}://${req.get('host')}`;
     const baseUrl = normalizeBaseUrl(inferredOrigin);
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.type('text/plain; charset=utf-8').send(buildRobotsTxt(baseUrl));
   });
 
   app.get('/sitemap.xml', (req, res) => {
-    const inferredOrigin = resolveEffectiveAppUrl() || `${req.protocol}://${req.get('host')}`;
+    const proto = isRequestHttps(req) ? 'https' : 'http';
+    const inferredOrigin = resolveEffectiveAppUrl() || `${proto}://${req.get('host')}`;
     const baseUrl = normalizeBaseUrl(inferredOrigin);
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.type('application/xml; charset=utf-8').send(buildSitemapXml(baseUrl));
@@ -2808,6 +2934,25 @@ export async function createServerApp(
     }
   }
 
+  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const status =
+      typeof (err as { status?: unknown })?.status === 'number'
+        ? Number((err as { status: number }).status)
+        : typeof (err as { statusCode?: unknown })?.statusCode === 'number'
+          ? Number((err as { statusCode: number }).statusCode)
+          : 500;
+    const details = err instanceof Error ? err.message : String(err || 'Unknown server error');
+    console.error('Unhandled Express error:', err);
+    res.status(status).json({
+      error: status >= 500 ? 'Internal server error.' : details,
+      details,
+    });
+  });
+
   return app;
 }
 
@@ -2815,7 +2960,10 @@ let cachedVercelAppPromise: Promise<express.Express> | null = null;
 
 export function getVercelApp(): Promise<express.Express> {
   if (!cachedVercelAppPromise) {
-    cachedVercelAppPromise = createServerApp({ includeFrontend: false });
+    cachedVercelAppPromise = createServerApp({ includeFrontend: false }).catch((err) => {
+      cachedVercelAppPromise = null;
+      throw err;
+    });
   }
   return cachedVercelAppPromise;
 }

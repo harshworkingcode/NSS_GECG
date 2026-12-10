@@ -10,6 +10,7 @@ import {
   normalizeAdminId,
   normalizeEmail,
   resolveSafeUploadFilename,
+  resolveStatelessSigningSecret,
   resolveSuperadminPolicy,
   timingSafeStringEqual,
   toPublicAdminSummary,
@@ -355,3 +356,49 @@ test('collection and siteContent permission resolvers block disabled fields and 
     'footer_navigation'
   );
 });
+
+test('resolveStatelessSigningSecret derives deterministic HMAC keys from SESSION_SECRET or SUPERADMIN_PASSWORD and preserves admin claims', () => {
+  assert.equal(resolveStatelessSigningSecret({}), null);
+
+  const fromSessionA = resolveStatelessSigningSecret({
+    sessionSecret: 'my-vercel-session-secret',
+    superadminPassword: 'ignored-when-session-secret-set',
+  });
+  const fromSessionB = resolveStatelessSigningSecret({
+    sessionSecret: 'my-vercel-session-secret',
+  });
+  assert.ok(fromSessionA && fromSessionA.length === 64);
+  assert.equal(fromSessionA, fromSessionB);
+
+  const fromPassA = resolveStatelessSigningSecret({
+    superadminPassword: 'StrongSuperPassword!1',
+    superadminEmail: 'Super@GecGodda.ac.in',
+    projectId: 'proj-1',
+  });
+  const fromPassB = resolveStatelessSigningSecret({
+    superadminPassword: 'StrongSuperPassword!1',
+    superadminEmail: 'super@gecgodda.ac.in',
+    projectId: 'proj-1',
+  });
+  assert.ok(fromPassA && fromPassA.length === 64);
+  assert.equal(fromPassA, fromPassB);
+  assert.notEqual(fromPassA, fromSessionA);
+
+  const issued = issuePortalToken({
+    role: 'admin',
+    subject: 'adm_123',
+    signingSecret: fromPassA!,
+    adminId: 'COORD-01',
+    displayName: 'Unit Admin',
+    permissions: { ...DEFAULT_ADMIN_PERMISSIONS, notices: false },
+  });
+  const verified = verifyPortalToken({ token: issued.token, signingSecret: fromPassB! });
+  assert.equal(verified.valid, true);
+  if (verified.valid) {
+    assert.equal(verified.payload.adminId, 'COORD-01');
+    assert.equal(verified.payload.displayName, 'Unit Admin');
+    assert.equal(verified.payload.permissions?.notices, false);
+    assert.equal(verified.payload.permissions?.gallery, true);
+  }
+});
+
