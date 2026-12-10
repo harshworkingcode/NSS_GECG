@@ -54,10 +54,18 @@ export default defineConfig(() => {
       ],
     },
     build: {
-      rolldownOptions: {
+      chunkSizeWarningLimit: 1200,
+      rollupOptions: {
         output: {
           manualChunks(id: string) {
-            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/react-router')) {
+            if (!id.includes('node_modules')) {
+              return undefined;
+            }
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/react-router')
+            ) {
               return 'react-vendor';
             }
             if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
@@ -69,7 +77,10 @@ export default defineConfig(() => {
             if (id.includes('node_modules/@vis.gl/react-google-maps')) {
               return 'maps-vendor';
             }
-            return undefined;
+            if (id.includes('node_modules/jspdf') || id.includes('node_modules/html2canvas')) {
+              return 'pdf-vendor';
+            }
+            return 'vendor';
           },
         },
       },
