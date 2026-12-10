@@ -12,8 +12,8 @@ import type {
   UserRole,
   VerifiedHourRecord,
   VolunteerProfile,
-} from '../types/nss';
-import { buildCsvContent, normalizeVolunteerIdInput } from './validation';
+} from '../types/nss.js';
+import { buildCsvContent, normalizeVolunteerIdInput } from './validation.js';
 
 export const MAX_LEDGER_RECORDS = 100;
 export const ABSOLUTE_MAX_EVENT_HOURS = 120;

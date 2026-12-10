@@ -12,22 +12,20 @@ import {
   RATE_LIMIT_POLICIES,
   SlidingWindowRateLimiter,
   type RateLimitAction,
-} from './src/utils/security.ts';
-import { buildRobotsTxt, buildSitemapXml, normalizeBaseUrl } from './src/utils/seo.ts';
-import { calculateMerchandiseTotals } from './src/utils/store.ts';
+} from './src/utils/security.js';
+import { buildRobotsTxt, buildSitemapXml, normalizeBaseUrl } from './src/utils/seo.js';
+import { calculateMerchandiseTotals } from './src/utils/store.js';
 import {
   DEFAULT_SERVICE_HOURS_RULES,
   normalizeServiceHoursRules,
   validateServiceHourEntry,
-} from './src/utils/hours.ts';
+} from './src/utils/hours.js';
 import {
   buildVisitorAnalyticsSummary,
-  createEmptyVisitorAnalytics,
   isValidVisitorSessionId,
   recordVisitorSessionEvent,
   VISITOR_COOKIE_NAME,
-  type PersistedVisitorAnalytics,
-} from './src/utils/visitorAnalytics.ts';
+} from './src/utils/visitorAnalytics.js';
 import {
   buildCoordinatorEntryDedupeKey,
   buildCoordinatorPublicLedger,
@@ -35,11 +33,11 @@ import {
   summarizeCoordinatorVolunteers,
   validateCoordinatorRowInput,
   type CoordinatorHourEntry,
-} from './src/utils/coordinatorHours.ts';
+} from './src/utils/coordinatorHours.js';
 import {
   isValidVolunteerLookupId,
   normalizeVolunteerIdInput,
-} from './src/utils/validation.ts';
+} from './src/utils/validation.js';
 import {
   DEFAULT_ADMIN_PERMISSIONS,
   findBlockedPermissionForContactInfoUpdate,
@@ -53,7 +51,7 @@ import {
   resolvePermissionKeyForUploadSection,
   type AdminPermissionKey,
   type AdminPermissionMap,
-} from './src/utils/adminPermissions.ts';
+} from './src/utils/adminPermissions.js';
 import {
   authorizeRoleAccess,
   hashSecretScrypt,
@@ -74,20 +72,20 @@ import {
   verifySuperadminCredentials,
   type AdminAccountRecord,
   type PortalRole,
-} from './src/utils/rbacAuth.ts';
+} from './src/utils/rbacAuth.js';
 import {
   ALL_CMS_COLLECTIONS,
   ALLOWED_SITE_CONTENT_KEYS,
   createStoreManager,
   PUBLIC_CMS_COLLECTIONS,
-} from './serverCmsStore.ts';
+} from './serverCmsStore.js';
 import type {
   MerchandiseProduct,
   NssEvent,
   ServiceHoursRulesConfig,
   StoreSettings,
   UserRole,
-} from './src/types/nss.ts';
+} from './src/types/nss.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -191,28 +189,7 @@ function resolveRuntimeDataDir(): string {
     return path.resolve(customDir);
   }
   if (isVercelRuntime()) {
-    const tmpBase = os.tmpdir() || '/tmp';
-    const tmpDataDir = path.join(tmpBase, 'nss-gec-godda-data');
-    try {
-      fs.mkdirSync(tmpDataDir, { recursive: true });
-      if (fs.existsSync(BUNDLED_DATA_DIR)) {
-        for (const filename of [
-          'rbac-config.json',
-          'cms-store.json',
-          'coordinator-hours.json',
-          'visitor-analytics.json',
-        ]) {
-          const src = path.join(BUNDLED_DATA_DIR, filename);
-          const dest = path.join(tmpDataDir, filename);
-          if (fs.existsSync(src) && !fs.existsSync(dest)) {
-            fs.copyFileSync(src, dest);
-          }
-        }
-      }
-    } catch {
-      // Ignore seeding failures; in-memory fallback remains active
-    }
-    return tmpDataDir;
+    return os.tmpdir() || '/tmp';
   }
   return BUNDLED_DATA_DIR;
 }
@@ -255,6 +232,10 @@ const storeMgr = createStoreManager(ANALYTICS_DATA_DIR, {
   fallbackSigningSecret: resolveServerlessFallbackSecret(),
   seedDataDir: BUNDLED_DATA_DIR,
   projectId: FIREBASE_PROJECT_ID,
+  isVercel: isVercelRuntime(),
+  unifiedJsonPath: isVercelRuntime()
+    ? String(process.env.NSS_VERCEL_DATA_FILE || '/tmp/nss-data.json').trim() || '/tmp/nss-data.json'
+    : undefined,
 });
 
 function getPortalTokenSigningSecret(): string {
@@ -520,107 +501,21 @@ function isRequestHttps(req: express.Request): boolean {
   }
 }
 
-const ANALYTICS_FILE_PATH = path.join(ANALYTICS_DATA_DIR, 'visitor-analytics.json');
 const sessionLastTrackedMap = new Map<string, number>();
-
-function loadPersistedVisitorAnalytics(): PersistedVisitorAnalytics {
-  try {
-    if (!fs.existsSync(ANALYTICS_FILE_PATH)) {
-      return createEmptyVisitorAnalytics();
-    }
-    const raw = JSON.parse(fs.readFileSync(ANALYTICS_FILE_PATH, 'utf8')) as Partial<PersistedVisitorAnalytics>;
-    return {
-      totalVisits: Math.max(0, Number(raw.totalVisits || 0)),
-      uniqueVisitors: Math.max(0, Number(raw.uniqueVisitors || 0)),
-      lastVisitAt: typeof raw.lastVisitAt === 'string' ? raw.lastVisitAt : null,
-      knownVisitorIds: Array.isArray(raw.knownVisitorIds) ? raw.knownVisitorIds.map(String) : [],
-      daily: raw.daily && typeof raw.daily === 'object' ? raw.daily : {},
-    };
-  } catch {
-    return createEmptyVisitorAnalytics();
-  }
-}
-
-const visitorAnalyticsState: PersistedVisitorAnalytics = loadPersistedVisitorAnalytics();
-let analyticsWriteQueue: Promise<void> = Promise.resolve();
+const visitorAnalyticsState = storeMgr.visitorAnalytics;
 
 function scheduleAnalyticsPersist(): void {
-  const snapshot = JSON.stringify(visitorAnalyticsState);
-  analyticsWriteQueue = analyticsWriteQueue
-    .then(async () => {
-      await fs.promises.mkdir(ANALYTICS_DATA_DIR, { recursive: true });
-      const tmpFile = `${ANALYTICS_FILE_PATH}.tmp`;
-      await fs.promises.writeFile(tmpFile, snapshot, 'utf8');
-      await fs.promises.rename(tmpFile, ANALYTICS_FILE_PATH);
-    })
-    .catch((err) => {
-      console.error('Failed to persist visitor analytics:', err);
-    });
+  void storeMgr.persistVisitorAnalytics();
 }
 
 // ============================================================================
-// COORDINATOR SERVICE HOURS STORE (.data/)
+// COORDINATOR SERVICE HOURS STORE (.data/ locally, /tmp/nss-data.json on Vercel)
 // ============================================================================
 
-const COORDINATOR_HOURS_FILE_PATH = path.join(ANALYTICS_DATA_DIR, 'coordinator-hours.json');
-
-interface PersistedCoordinatorHoursStore {
-  entries: CoordinatorHourEntry[];
-  updatedAt: string;
-}
-
-function loadCoordinatorHoursStore(): PersistedCoordinatorHoursStore {
-  try {
-    if (!fs.existsSync(COORDINATOR_HOURS_FILE_PATH)) {
-      return { entries: [], updatedAt: '' };
-    }
-    const raw = JSON.parse(
-      fs.readFileSync(COORDINATOR_HOURS_FILE_PATH, 'utf8')
-    ) as Partial<PersistedCoordinatorHoursStore>;
-    const entries = Array.isArray(raw.entries)
-      ? raw.entries
-          .map((item) => {
-            const check = validateCoordinatorRowInput(item || {});
-            if (!check.ok) return null;
-            return {
-              id:
-                typeof item.id === 'string' && item.id.trim()
-                  ? item.id.trim().slice(0, 64)
-                  : `coord_${crypto.randomBytes(6).toString('hex')}`,
-              ...check.value,
-              updatedAt:
-                typeof item.updatedAt === 'string' && item.updatedAt.trim()
-                  ? item.updatedAt.trim().slice(0, 40)
-                  : new Date().toISOString(),
-            } satisfies CoordinatorHourEntry;
-          })
-          .filter((x): x is CoordinatorHourEntry => x !== null)
-      : [];
-    return {
-      entries,
-      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
-    };
-  } catch {
-    return { entries: [], updatedAt: '' };
-  }
-}
-
-const coordinatorHoursStore: PersistedCoordinatorHoursStore = loadCoordinatorHoursStore();
-let coordinatorHoursWriteQueue: Promise<void> = Promise.resolve();
+const coordinatorHoursStore = storeMgr.coordinatorHours;
 
 function persistCoordinatorHours(): Promise<void> {
-  const snapshot = JSON.stringify(coordinatorHoursStore);
-  coordinatorHoursWriteQueue = coordinatorHoursWriteQueue
-    .then(async () => {
-      await fs.promises.mkdir(ANALYTICS_DATA_DIR, { recursive: true });
-      const tmpFile = `${COORDINATOR_HOURS_FILE_PATH}.tmp`;
-      await fs.promises.writeFile(tmpFile, snapshot, 'utf8');
-      await fs.promises.rename(tmpFile, COORDINATOR_HOURS_FILE_PATH);
-    })
-    .catch((err) => {
-      console.error('Failed to persist coordinator hours store:', err);
-    });
-  return coordinatorHoursWriteQueue;
+  return storeMgr.persistCoordinatorHours();
 }
 
 function makeCoordinatorEntryId(): string {
@@ -981,21 +876,31 @@ export async function createServerApp(
     smallJsonParser(req, res, next);
   });
 
-  // Serve strictly validated uploaded media from .data/uploads/
+  // Serve strictly validated uploaded media from disk or in-memory fallback
   app.get('/uploads/:filename', (req, res) => {
     const rawName = String(req.params.filename || '').trim();
     if (!/^nss_[0-9]+_[a-f0-9]+\.(jpg|png|webp|pdf)$/i.test(rawName)) {
       res.status(404).end();
       return;
     }
-    const safePath = path.join(storeMgr.uploadsDir, path.basename(rawName));
-    if (!fs.existsSync(safePath)) {
+    const fileBuf = storeMgr.readUploadedFile(rawName);
+    if (!fileBuf) {
       res.status(404).end();
       return;
     }
+    const ext = path.extname(rawName).toLowerCase();
+    const mime =
+      ext === '.png'
+        ? 'image/png'
+        : ext === '.webp'
+          ? 'image/webp'
+          : ext === '.pdf'
+            ? 'application/pdf'
+            : 'image/jpeg';
+    res.setHeader('Content-Type', mime);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=604800');
-    res.sendFile(safePath);
+    res.send(fileBuf);
   });
 
   app.get('/api/health', (_req, res) => {
@@ -1642,9 +1547,9 @@ export async function createServerApp(
         expiresAt: issued.expiresAt,
       });
     } catch (err) {
-      const details = err instanceof Error ? err.message : String(err);
+      const message = err instanceof Error ? err.message : String(err || 'Admin sign-in failed.');
       console.error('Admin login error:', err);
-      res.status(500).json({ error: 'Admin sign-in failed.', details });
+      res.status(500).json({ error: message });
     }
   };
   app.post('/api/admin/login', handleAdminLogin);
@@ -1729,9 +1634,9 @@ export async function createServerApp(
         source: 'setup',
       });
     } catch (err) {
-      const details = err instanceof Error ? err.message : String(err);
+      const message = err instanceof Error ? err.message : String(err || 'Superadmin setup failed.');
       console.error('Superadmin setup error:', err);
-      res.status(500).json({ error: 'Superadmin setup failed.', details });
+      res.status(500).json({ error: message });
     }
   };
   app.post('/api/superadmin/setup', handleSuperadminSetup);
@@ -1795,9 +1700,9 @@ export async function createServerApp(
         source: policy.source,
       });
     } catch (err) {
-      const details = err instanceof Error ? err.message : String(err);
+      const message = err instanceof Error ? err.message : String(err || 'Superadmin sign-in failed.');
       console.error('Superadmin login error:', err);
-      res.status(500).json({ error: 'Superadmin sign-in failed.', details });
+      res.status(500).json({ error: message });
     }
   };
   app.post('/api/superadmin/login', handleSuperadminLogin);
@@ -2945,11 +2850,10 @@ export async function createServerApp(
         : typeof (err as { statusCode?: unknown })?.statusCode === 'number'
           ? Number((err as { statusCode: number }).statusCode)
           : 500;
-    const details = err instanceof Error ? err.message : String(err || 'Unknown server error');
+    const message = err instanceof Error ? err.message : String(err || 'Unknown server error');
     console.error('Unhandled Express error:', err);
     res.status(status).json({
-      error: status >= 500 ? 'Internal server error.' : details,
-      details,
+      error: message,
     });
   });
 

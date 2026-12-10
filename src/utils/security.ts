@@ -1,4 +1,4 @@
-import type { UserRole } from '../types/nss';
+import type { UserRole } from '../types/nss.js';
 
 export type RateLimitAction =
   | 'blood_donor'

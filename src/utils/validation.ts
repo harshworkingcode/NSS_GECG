@@ -1,4 +1,4 @@
-import type { CertificateRecord, CertificateVerification } from '../types/nss';
+import type { CertificateRecord, CertificateVerification } from '../types/nss.js';
 
 export const ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
 export const VOLUNTEER_ID_PATTERN = /^NSS-GECG-[0-9]{4}-[0-9]{4}$/;

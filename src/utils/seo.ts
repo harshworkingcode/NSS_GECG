@@ -1,4 +1,4 @@
-import type { Language, SiteContactInfo, SiteSettings } from '../types/nss';
+import type { Language, SiteContactInfo, SiteSettings } from '../types/nss.js';
 
 export interface RouteSeoMetadata {
   title: string;

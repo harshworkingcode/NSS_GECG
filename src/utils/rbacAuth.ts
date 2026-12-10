@@ -4,7 +4,7 @@ import {
   normalizeAdminPermissionOverrides,
   type AdminPermissionMap,
   type AdminPermissionOverrides,
-} from './adminPermissions.ts';
+} from './adminPermissions.js';
 
 export type PortalRole = 'admin' | 'superadmin';
 

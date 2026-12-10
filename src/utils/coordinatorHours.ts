@@ -2,12 +2,12 @@ import type {
   HourVerificationStatus,
   PublicVolunteerHoursLedger,
   PublicVolunteerHoursRecord,
-} from '../types/nss';
+} from '../types/nss.js';
 import {
   buildCsvContent,
   isValidVolunteerLookupId,
   normalizeVolunteerIdInput,
-} from './validation';
+} from './validation.js';
 
 export type CoordinatorEntryStatus = 'Approved' | 'Pending' | 'Rejected' | 'Absent' | 'Excused';
 

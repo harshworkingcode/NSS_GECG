@@ -4,8 +4,8 @@ import type {
   MerchandiseOrderItem,
   MerchandiseProduct,
   StoreSettings,
-} from '../types/nss';
-import { EMAIL_PATTERN, MOBILE_PATTERN } from './validation';
+} from '../types/nss.js';
+import { EMAIL_PATTERN, MOBILE_PATTERN } from './validation.js';
 
 export function slugifyText(raw: string): string {
   const cleaned = raw

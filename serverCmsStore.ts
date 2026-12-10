@@ -5,12 +5,20 @@ import {
   DEFAULT_ADMIN_PERMISSIONS,
   normalizeAdminPermissionMap,
   type AdminPermissionMap,
-} from './src/utils/adminPermissions.ts';
+} from './src/utils/adminPermissions.js';
 import {
   resolveStatelessSigningSecret,
   type AdminAccountRecord,
   type SuperadminSetupRecord,
-} from './src/utils/rbacAuth.ts';
+} from './src/utils/rbacAuth.js';
+import {
+  validateCoordinatorRowInput,
+  type CoordinatorHourEntry,
+} from './src/utils/coordinatorHours.js';
+import {
+  createEmptyVisitorAnalytics,
+  type PersistedVisitorAnalytics,
+} from './src/utils/visitorAnalytics.js';
 
 export const ALLOWED_SITE_CONTENT_KEYS = new Set([
   'settings',
@@ -77,10 +85,25 @@ export interface PersistedCmsStore {
   updatedAt: string;
 }
 
+export interface PersistedCoordinatorHoursStore {
+  entries: CoordinatorHourEntry[];
+  updatedAt: string;
+}
+
+export interface PersistedUnifiedData {
+  rbacConfig: PersistedRbacConfig;
+  cmsStore: PersistedCmsStore;
+  coordinatorHours: PersistedCoordinatorHoursStore;
+  visitorAnalytics: PersistedVisitorAnalytics;
+  updatedAt: string;
+}
+
 export interface StoreManagerOptions {
   fallbackSigningSecret?: string;
   seedDataDir?: string;
   projectId?: string;
+  unifiedJsonPath?: string;
+  isVercel?: boolean;
 }
 
 function resolveEnvSigningSecret(projectId?: string): string | null {
@@ -94,157 +117,286 @@ function resolveEnvSigningSecret(projectId?: string): string | null {
   });
 }
 
+function createEmptyCollections(): Record<string, Array<Record<string, unknown> & { id: string }>> {
+  const emptyCollections: Record<string, Array<Record<string, unknown> & { id: string }>> = {};
+  for (const col of ALL_CMS_COLLECTIONS) {
+    emptyCollections[col] = [];
+  }
+  return emptyCollections;
+}
+
+function normalizeLoadedRbacConfig(
+  raw: Partial<PersistedRbacConfig> | null | undefined,
+  envSigningSecret: string | null,
+  fallbackSigningSecret?: string
+): { config: PersistedRbacConfig; hasPersistedSecret: boolean } {
+  const persistedSecret =
+    raw && typeof raw.tokenSigningSecret === 'string' && raw.tokenSigningSecret.length >= 64
+      ? raw.tokenSigningSecret
+      : null;
+  const secret =
+    envSigningSecret ||
+    persistedSecret ||
+    (fallbackSigningSecret && fallbackSigningSecret.length >= 64
+      ? fallbackSigningSecret
+      : crypto.randomBytes(32).toString('hex'));
+
+  return {
+    hasPersistedSecret: Boolean(persistedSecret),
+    config: {
+      tokenSigningSecret: secret,
+      superadminSetup: raw?.superadminSetup || null,
+      adminAccounts: Array.isArray(raw?.adminAccounts) ? raw.adminAccounts : [],
+      adminPermissions: normalizeAdminPermissionMap(
+        raw?.adminPermissions,
+        DEFAULT_ADMIN_PERMISSIONS
+      ),
+      updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+    },
+  };
+}
+
+function normalizeLoadedCmsStore(raw: Partial<PersistedCmsStore> | null | undefined): PersistedCmsStore {
+  const mergedCols = createEmptyCollections();
+  if (raw?.collections && typeof raw.collections === 'object') {
+    for (const col of ALL_CMS_COLLECTIONS) {
+      if (Array.isArray(raw.collections[col])) {
+        mergedCols[col] = raw.collections[col] as Array<Record<string, unknown> & { id: string }>;
+      }
+    }
+  }
+  return {
+    siteContent: raw?.siteContent && typeof raw.siteContent === 'object' ? raw.siteContent : {},
+    collections: mergedCols,
+    deletedIds: raw?.deletedIds && typeof raw.deletedIds === 'object' ? raw.deletedIds : {},
+    razorpayOverride:
+      raw?.razorpayOverride &&
+      typeof raw.razorpayOverride.keyId === 'string' &&
+      typeof raw.razorpayOverride.keySecret === 'string'
+        ? raw.razorpayOverride
+        : null,
+    updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+  };
+}
+
+function normalizeLoadedCoordinatorHours(
+  raw: Partial<PersistedCoordinatorHoursStore> | null | undefined
+): PersistedCoordinatorHoursStore {
+  const entries = Array.isArray(raw?.entries)
+    ? raw.entries
+        .map((item) => {
+          const check = validateCoordinatorRowInput(item || {});
+          if (!check.ok) return null;
+          return {
+            id:
+              typeof item.id === 'string' && item.id.trim()
+                ? item.id.trim().slice(0, 64)
+                : `coord_${crypto.randomBytes(6).toString('hex')}`,
+            ...check.value,
+            updatedAt:
+              typeof item.updatedAt === 'string' && item.updatedAt.trim()
+                ? item.updatedAt.trim().slice(0, 40)
+                : new Date().toISOString(),
+          } satisfies CoordinatorHourEntry;
+        })
+        .filter((x): x is CoordinatorHourEntry => x !== null)
+    : [];
+  return {
+    entries,
+    updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : '',
+  };
+}
+
+function normalizeLoadedVisitorAnalytics(
+  raw: Partial<PersistedVisitorAnalytics> | null | undefined
+): PersistedVisitorAnalytics {
+  if (!raw || typeof raw !== 'object') {
+    return createEmptyVisitorAnalytics();
+  }
+  return {
+    totalVisits: Math.max(0, Number(raw.totalVisits || 0)),
+    uniqueVisitors: Math.max(0, Number(raw.uniqueVisitors || 0)),
+    lastVisitAt: typeof raw.lastVisitAt === 'string' ? raw.lastVisitAt : null,
+    knownVisitorIds: Array.isArray(raw.knownVisitorIds) ? raw.knownVisitorIds.map(String) : [],
+    daily: raw.daily && typeof raw.daily === 'object' ? raw.daily : {},
+  };
+}
+
+async function safeWriteJsonFile(targetPath: string, snapshot: string): Promise<void> {
+  const dir = path.dirname(targetPath);
+  await fs.promises.mkdir(dir, { recursive: true });
+  const tmpPath = `${targetPath}.tmp`;
+  try {
+    await fs.promises.writeFile(tmpPath, snapshot, 'utf8');
+    await fs.promises.rename(tmpPath, targetPath);
+  } catch {
+    await fs.promises.writeFile(targetPath, snapshot, 'utf8');
+  }
+}
+
 export function createStoreManager(dataDir: string, options: StoreManagerOptions = {}) {
+  const isVercel =
+    options.isVercel ?? (Boolean(process.env.VERCEL) || Boolean(process.env.VERCEL_ENV));
+  const unifiedJsonPath =
+    options.unifiedJsonPath || (isVercel ? '/tmp/nss-data.json' : null);
+
   const rbacFilePath = path.join(dataDir, 'rbac-config.json');
   const cmsFilePath = path.join(dataDir, 'cms-store.json');
-  const uploadsDir = path.join(dataDir, 'uploads');
-  const isVercel = Boolean(process.env.VERCEL) || Boolean(process.env.VERCEL_ENV);
+  const coordinatorHoursFilePath = path.join(dataDir, 'coordinator-hours.json');
+  const analyticsFilePath = path.join(dataDir, 'visitor-analytics.json');
+  const uploadsDir = isVercel ? '/tmp/nss-uploads' : path.join(dataDir, 'uploads');
+  const inMemoryUploads = new Map<string, Buffer>();
 
-  const resolveReadableFile = (filename: string): string | null => {
+  const readJsonIfExists = <T>(filePath: string): T | null => {
+    try {
+      if (!fs.existsSync(filePath)) return null;
+      return JSON.parse(fs.readFileSync(filePath, 'utf8')) as T;
+    } catch {
+      return null;
+    }
+  };
+
+  const resolveLegacyFile = (filename: string): string | null => {
     const primary = path.join(dataDir, filename);
-    if (fs.existsSync(primary)) return primary;
+    try {
+      if (fs.existsSync(primary)) return primary;
+    } catch {
+      // Ignore unreadable primary path
+    }
     if (options.seedDataDir) {
       const seeded = path.join(options.seedDataDir, filename);
-      if (fs.existsSync(seeded)) return seeded;
+      try {
+        if (fs.existsSync(seeded)) return seeded;
+      } catch {
+        // Ignore unreadable seed path
+      }
     }
     return null;
   };
 
-  const loadRbacConfig = (): PersistedRbacConfig => {
-    const envSigningSecret = resolveEnvSigningSecret(options.projectId);
-    try {
-      const existingPath = resolveReadableFile('rbac-config.json');
-      if (existingPath) {
-        const raw = JSON.parse(fs.readFileSync(existingPath, 'utf8')) as Partial<PersistedRbacConfig>;
-        const persistedSecret =
-          typeof raw.tokenSigningSecret === 'string' && raw.tokenSigningSecret.length >= 64
-            ? raw.tokenSigningSecret
-            : null;
-        const secret =
-          envSigningSecret ||
-          persistedSecret ||
-          (options.fallbackSigningSecret && options.fallbackSigningSecret.length >= 64
-            ? options.fallbackSigningSecret
-            : crypto.randomBytes(32).toString('hex'));
-        const config: PersistedRbacConfig = {
-          tokenSigningSecret: secret,
-          superadminSetup: raw.superadminSetup || null,
-          adminAccounts: Array.isArray(raw.adminAccounts) ? raw.adminAccounts : [],
-          adminPermissions: normalizeAdminPermissionMap(
-            raw.adminPermissions,
-            DEFAULT_ADMIN_PERMISSIONS
-          ),
-          updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
-        };
-        if (!envSigningSecret && !persistedSecret && !isVercel && !options.fallbackSigningSecret) {
-          try {
-            fs.mkdirSync(dataDir, { recursive: true });
-            fs.writeFileSync(rbacFilePath, JSON.stringify(config), 'utf8');
-          } catch {
-            // Memory/deterministic fallback if directory is read-only
-          }
-        }
-        return config;
-      }
-    } catch {
-      // Initialize fresh config on read error
-    }
-    const freshSecret =
-      envSigningSecret ||
-      (options.fallbackSigningSecret && options.fallbackSigningSecret.length >= 64
-        ? options.fallbackSigningSecret
-        : crypto.randomBytes(32).toString('hex'));
-    const fresh: PersistedRbacConfig = {
-      tokenSigningSecret: freshSecret,
-      superadminSetup: null,
-      adminAccounts: [],
-      adminPermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
-      updatedAt: new Date().toISOString(),
-    };
-    if (!envSigningSecret && !isVercel && !options.fallbackSigningSecret) {
-      try {
-        fs.mkdirSync(dataDir, { recursive: true });
-        fs.writeFileSync(rbacFilePath, JSON.stringify(fresh), 'utf8');
-      } catch {
-        // Memory fallback if directory not writable
-      }
-    }
-    return fresh;
-  };
+  const envSigningSecret = resolveEnvSigningSecret(options.projectId);
+  const unifiedSnapshot = unifiedJsonPath
+    ? readJsonIfExists<Partial<PersistedUnifiedData>>(unifiedJsonPath)
+    : null;
 
-  const loadCmsStore = (): PersistedCmsStore => {
-    const emptyCollections: Record<string, Array<Record<string, unknown> & { id: string }>> = {};
-    for (const col of ALL_CMS_COLLECTIONS) {
-      emptyCollections[col] = [];
-    }
+  const rawRbac =
+    unifiedSnapshot?.rbacConfig ||
+    (() => {
+      const p = resolveLegacyFile('rbac-config.json');
+      return p ? readJsonIfExists<Partial<PersistedRbacConfig>>(p) : null;
+    })();
+  const { config: rbacConfig, hasPersistedSecret } = normalizeLoadedRbacConfig(
+    rawRbac,
+    envSigningSecret,
+    options.fallbackSigningSecret
+  );
+  if (
+    !unifiedJsonPath &&
+    !envSigningSecret &&
+    !hasPersistedSecret &&
+    !isVercel &&
+    !options.fallbackSigningSecret
+  ) {
     try {
-      const existingPath = resolveReadableFile('cms-store.json');
-      if (existingPath) {
-        const raw = JSON.parse(fs.readFileSync(existingPath, 'utf8')) as Partial<PersistedCmsStore>;
-        const mergedCols = { ...emptyCollections };
-        if (raw.collections && typeof raw.collections === 'object') {
-          for (const col of ALL_CMS_COLLECTIONS) {
-            if (Array.isArray(raw.collections[col])) {
-              mergedCols[col] = raw.collections[col] as Array<Record<string, unknown> & { id: string }>;
-            }
-          }
-        }
-        return {
-          siteContent: raw.siteContent && typeof raw.siteContent === 'object' ? raw.siteContent : {},
-          collections: mergedCols,
-          deletedIds: raw.deletedIds && typeof raw.deletedIds === 'object' ? raw.deletedIds : {},
-          razorpayOverride:
-            raw.razorpayOverride &&
-            typeof raw.razorpayOverride.keyId === 'string' &&
-            typeof raw.razorpayOverride.keySecret === 'string'
-              ? raw.razorpayOverride
-              : null,
-          updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
-        };
-      }
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(rbacFilePath, JSON.stringify(rbacConfig), 'utf8');
     } catch {
-      // Fresh CMS store
+      // In-memory fallback when directory is not writable
     }
-    return {
-      siteContent: {},
-      collections: emptyCollections,
-      deletedIds: {},
-      razorpayOverride: null,
-      updatedAt: new Date().toISOString(),
-    };
-  };
+  }
 
-  const rbacConfig = loadRbacConfig();
-  const cmsStore = loadCmsStore();
+  const rawCms =
+    unifiedSnapshot?.cmsStore ||
+    (() => {
+      const p = resolveLegacyFile('cms-store.json');
+      return p ? readJsonIfExists<Partial<PersistedCmsStore>>(p) : null;
+    })();
+  const cmsStore = normalizeLoadedCmsStore(rawCms);
+
+  const rawCoordinatorHours =
+    unifiedSnapshot?.coordinatorHours ||
+    (() => {
+      const p = resolveLegacyFile('coordinator-hours.json');
+      return p ? readJsonIfExists<Partial<PersistedCoordinatorHoursStore>>(p) : null;
+    })();
+  const coordinatorHours = normalizeLoadedCoordinatorHours(rawCoordinatorHours);
+
+  const rawVisitorAnalytics =
+    unifiedSnapshot?.visitorAnalytics ||
+    (() => {
+      const p = resolveLegacyFile('visitor-analytics.json');
+      return p ? readJsonIfExists<Partial<PersistedVisitorAnalytics>>(p) : null;
+    })();
+  const visitorAnalytics = normalizeLoadedVisitorAnalytics(rawVisitorAnalytics);
+
+  let unifiedQueue: Promise<void> = Promise.resolve();
   let rbacQueue: Promise<void> = Promise.resolve();
   let cmsQueue: Promise<void> = Promise.resolve();
+  let coordinatorHoursQueue: Promise<void> = Promise.resolve();
+  let analyticsQueue: Promise<void> = Promise.resolve();
+
+  const persistUnifiedSnapshot = (): Promise<void> => {
+    if (!unifiedJsonPath) return Promise.resolve();
+    const unifiedData: PersistedUnifiedData = {
+      rbacConfig,
+      cmsStore,
+      coordinatorHours,
+      visitorAnalytics,
+      updatedAt: new Date().toISOString(),
+    };
+    const snapshot = JSON.stringify(unifiedData);
+    unifiedQueue = unifiedQueue
+      .then(() => safeWriteJsonFile(unifiedJsonPath, snapshot))
+      .catch((err) => {
+        console.warn('Unified JSON store write skipped (using in-memory fallback):', err);
+      });
+    return unifiedQueue;
+  };
 
   const persistRbac = (): Promise<void> => {
     rbacConfig.updatedAt = new Date().toISOString();
+    if (unifiedJsonPath) {
+      return persistUnifiedSnapshot();
+    }
     const snapshot = JSON.stringify(rbacConfig);
     rbacQueue = rbacQueue
-      .then(async () => {
-        await fs.promises.mkdir(dataDir, { recursive: true });
-        const tmp = `${rbacFilePath}.tmp`;
-        await fs.promises.writeFile(tmp, snapshot, 'utf8');
-        await fs.promises.rename(tmp, rbacFilePath);
-      })
+      .then(() => safeWriteJsonFile(rbacFilePath, snapshot))
       .catch((err) => console.error('Failed to persist RBAC config:', err));
     return rbacQueue;
   };
 
   const persistCms = (): Promise<void> => {
     cmsStore.updatedAt = new Date().toISOString();
+    if (unifiedJsonPath) {
+      return persistUnifiedSnapshot();
+    }
     const snapshot = JSON.stringify(cmsStore);
     cmsQueue = cmsQueue
-      .then(async () => {
-        await fs.promises.mkdir(dataDir, { recursive: true });
-        const tmp = `${cmsFilePath}.tmp`;
-        await fs.promises.writeFile(tmp, snapshot, 'utf8');
-        await fs.promises.rename(tmp, cmsFilePath);
-      })
+      .then(() => safeWriteJsonFile(cmsFilePath, snapshot))
       .catch((err) => console.error('Failed to persist CMS store:', err));
     return cmsQueue;
+  };
+
+  const persistCoordinatorHours = (): Promise<void> => {
+    if (unifiedJsonPath) {
+      return persistUnifiedSnapshot();
+    }
+    const snapshot = JSON.stringify(coordinatorHours);
+    coordinatorHoursQueue = coordinatorHoursQueue
+      .then(() => safeWriteJsonFile(coordinatorHoursFilePath, snapshot))
+      .catch((err) => console.error('Failed to persist coordinator hours store:', err));
+    return coordinatorHoursQueue;
+  };
+
+  const persistVisitorAnalytics = (): Promise<void> => {
+    if (unifiedJsonPath) {
+      return persistUnifiedSnapshot();
+    }
+    const snapshot = JSON.stringify(visitorAnalytics);
+    analyticsQueue = analyticsQueue
+      .then(() => safeWriteJsonFile(analyticsFilePath, snapshot))
+      .catch((err) => console.error('Failed to persist visitor analytics:', err));
+    return analyticsQueue;
   };
 
   const upsertCollectionItem = (
@@ -282,7 +434,6 @@ export function createStoreManager(dataDir: string, options: StoreManagerOptions
       list.unshift(saved);
     }
     cmsStore.collections[collectionName] = list;
-    // Remove from deletedIds if re-created
     if (Array.isArray(cmsStore.deletedIds[collectionName])) {
       cmsStore.deletedIds[collectionName] = cmsStore.deletedIds[collectionName].filter(
         (delId) => delId !== cleanId
@@ -305,20 +456,44 @@ export function createStoreManager(dataDir: string, options: StoreManagerOptions
   };
 
   const saveUploadedFile = async (filename: string, buffer: Buffer): Promise<string> => {
-    await fs.promises.mkdir(uploadsDir, { recursive: true });
-    const targetPath = path.join(uploadsDir, path.basename(filename));
-    await fs.promises.writeFile(targetPath, buffer);
-    return `/uploads/${path.basename(filename)}`;
+    const safeName = path.basename(filename);
+    inMemoryUploads.set(safeName, buffer);
+    try {
+      await fs.promises.mkdir(uploadsDir, { recursive: true });
+      await fs.promises.writeFile(path.join(uploadsDir, safeName), buffer);
+    } catch (err) {
+      console.warn('Upload disk write skipped (using in-memory fallback):', err);
+    }
+    return `/uploads/${safeName}`;
+  };
+
+  const readUploadedFile = (filename: string): Buffer | null => {
+    const safeName = path.basename(filename);
+    const targetPath = path.join(uploadsDir, safeName);
+    try {
+      if (fs.existsSync(targetPath)) {
+        return fs.readFileSync(targetPath);
+      }
+    } catch {
+      // Fallback to in-memory buffer
+    }
+    return inMemoryUploads.get(safeName) || null;
   };
 
   return {
     uploadsDir,
+    unifiedJsonPath,
     rbacConfig,
     cmsStore,
+    coordinatorHours,
+    visitorAnalytics,
     persistRbac,
     persistCms,
+    persistCoordinatorHours,
+    persistVisitorAnalytics,
     upsertCollectionItem,
     deleteCollectionItem,
     saveUploadedFile,
+    readUploadedFile,
   };
 }

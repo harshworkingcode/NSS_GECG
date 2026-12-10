@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { getVercelApp } from '../server.ts';
+import { getVercelApp } from '../server.js';
 
 export default async function handler(
   req: IncomingMessage,
@@ -43,11 +43,11 @@ export default async function handler(
     });
   } catch (err) {
     console.error('Vercel API handler error:', err);
-    const details = err instanceof Error ? err.message : String(err || 'Unknown error');
+    const message = err instanceof Error ? err.message : String(err || 'Internal server error.');
     if (!res.headersSent && !res.writableEnded) {
       res.statusCode = 500;
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.end(JSON.stringify({ error: 'Internal server error.', details }));
+      res.end(JSON.stringify({ error: message }));
     }
   }
 }
