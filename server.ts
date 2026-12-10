@@ -89,6 +89,11 @@ import type {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const APP_ROOT = fs.existsSync(path.resolve(__dirname, 'firebase-applet-config.json'))
+  ? __dirname
+  : fs.existsSync(path.resolve(__dirname, '..', 'firebase-applet-config.json'))
+    ? path.resolve(__dirname, '..')
+    : process.cwd();
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -108,7 +113,7 @@ const limiter = new SlidingWindowRateLimiter();
 
 function loadFirebaseAppletConfig(): { projectId: string; databaseId: string } {
   try {
-    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    const configPath = path.resolve(APP_ROOT, 'firebase-applet-config.json');
     const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
       projectId?: string;
       firestoreDatabaseId?: string;
@@ -181,7 +186,7 @@ export function isVercelRuntime(): boolean {
   return Boolean(process.env.VERCEL) || Boolean(process.env.VERCEL_ENV);
 }
 
-const BUNDLED_DATA_DIR = path.resolve(__dirname, '.data');
+const BUNDLED_DATA_DIR = path.resolve(APP_ROOT, '.data');
 
 function resolveRuntimeDataDir(): string {
   const customDir = String(process.env.NSS_DATA_DIR || '').trim();
@@ -2818,7 +2823,7 @@ export async function createServerApp(
       });
       app.use(vite.middlewares);
     } else {
-      const distPath = path.resolve(__dirname, 'dist');
+      const distPath = path.resolve(APP_ROOT, 'dist');
       app.use(
         express.static(distPath, {
           setHeaders(res, filePath) {
