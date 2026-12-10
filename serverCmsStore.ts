@@ -76,19 +76,51 @@ export interface PersistedCmsStore {
   updatedAt: string;
 }
 
-export function createStoreManager(dataDir: string) {
+export interface StoreManagerOptions {
+  fallbackSigningSecret?: string;
+  seedDataDir?: string;
+}
+
+function resolveEnvSigningSecret(): string | null {
+  const raw = String(process.env.PORTAL_TOKEN_SECRET || process.env.TOKEN_SIGNING_SECRET || '').trim();
+  if (raw.length < 16) return null;
+  return crypto
+    .createHmac('sha256', 'nss-gec-godda-portal-token-v1')
+    .update(raw)
+    .digest('hex');
+}
+
+export function createStoreManager(dataDir: string, options: StoreManagerOptions = {}) {
   const rbacFilePath = path.join(dataDir, 'rbac-config.json');
   const cmsFilePath = path.join(dataDir, 'cms-store.json');
   const uploadsDir = path.join(dataDir, 'uploads');
 
+  const resolveReadableFile = (filename: string): string | null => {
+    const primary = path.join(dataDir, filename);
+    if (fs.existsSync(primary)) return primary;
+    if (options.seedDataDir) {
+      const seeded = path.join(options.seedDataDir, filename);
+      if (fs.existsSync(seeded)) return seeded;
+    }
+    return null;
+  };
+
   const loadRbacConfig = (): PersistedRbacConfig => {
+    const envSigningSecret = resolveEnvSigningSecret();
     try {
-      if (fs.existsSync(rbacFilePath)) {
-        const raw = JSON.parse(fs.readFileSync(rbacFilePath, 'utf8')) as Partial<PersistedRbacConfig>;
-        const secret =
+      const existingPath = resolveReadableFile('rbac-config.json');
+      if (existingPath) {
+        const raw = JSON.parse(fs.readFileSync(existingPath, 'utf8')) as Partial<PersistedRbacConfig>;
+        const persistedSecret =
           typeof raw.tokenSigningSecret === 'string' && raw.tokenSigningSecret.length >= 64
             ? raw.tokenSigningSecret
-            : crypto.randomBytes(32).toString('hex');
+            : null;
+        const secret =
+          envSigningSecret ||
+          persistedSecret ||
+          (options.fallbackSigningSecret && options.fallbackSigningSecret.length >= 64
+            ? options.fallbackSigningSecret
+            : crypto.randomBytes(32).toString('hex'));
         const config: PersistedRbacConfig = {
           tokenSigningSecret: secret,
           superadminSetup: raw.superadminSetup || null,
@@ -99,17 +131,26 @@ export function createStoreManager(dataDir: string) {
           ),
           updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
         };
-        if (secret !== raw.tokenSigningSecret) {
-          fs.mkdirSync(dataDir, { recursive: true });
-          fs.writeFileSync(rbacFilePath, JSON.stringify(config), 'utf8');
+        if (!envSigningSecret && !persistedSecret) {
+          try {
+            fs.mkdirSync(dataDir, { recursive: true });
+            fs.writeFileSync(rbacFilePath, JSON.stringify(config), 'utf8');
+          } catch {
+            // Memory/deterministic fallback if directory is read-only
+          }
         }
         return config;
       }
     } catch {
       // Initialize fresh config on read error
     }
+    const freshSecret =
+      envSigningSecret ||
+      (options.fallbackSigningSecret && options.fallbackSigningSecret.length >= 64
+        ? options.fallbackSigningSecret
+        : crypto.randomBytes(32).toString('hex'));
     const fresh: PersistedRbacConfig = {
-      tokenSigningSecret: crypto.randomBytes(32).toString('hex'),
+      tokenSigningSecret: freshSecret,
       superadminSetup: null,
       adminAccounts: [],
       adminPermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
@@ -130,8 +171,9 @@ export function createStoreManager(dataDir: string) {
       emptyCollections[col] = [];
     }
     try {
-      if (fs.existsSync(cmsFilePath)) {
-        const raw = JSON.parse(fs.readFileSync(cmsFilePath, 'utf8')) as Partial<PersistedCmsStore>;
+      const existingPath = resolveReadableFile('cms-store.json');
+      if (existingPath) {
+        const raw = JSON.parse(fs.readFileSync(existingPath, 'utf8')) as Partial<PersistedCmsStore>;
         const mergedCols = { ...emptyCollections };
         if (raw.collections && typeof raw.collections === 'object') {
           for (const col of ALL_CMS_COLLECTIONS) {

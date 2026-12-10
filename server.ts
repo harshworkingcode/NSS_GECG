@@ -1,12 +1,12 @@
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { gzipSync } from 'zlib';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { createServer as createViteServer } from 'vite';
 import {
   evaluateSpamSubmission,
   RATE_LIMIT_POLICIES,
@@ -178,8 +178,75 @@ function decodeFirestoreFields(fields?: Record<string, FirestoreRestValue>): Rec
   return out;
 }
 
-const ANALYTICS_DATA_DIR = path.resolve(__dirname, '.data');
-const storeMgr = createStoreManager(ANALYTICS_DATA_DIR);
+export function isVercelRuntime(): boolean {
+  return process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
+}
+
+const BUNDLED_DATA_DIR = path.resolve(__dirname, '.data');
+
+function resolveRuntimeDataDir(): string {
+  const customDir = String(process.env.NSS_DATA_DIR || '').trim();
+  if (customDir) {
+    return path.resolve(customDir);
+  }
+  if (isVercelRuntime()) {
+    const tmpDataDir = path.join(os.tmpdir(), 'nss-gec-godda-data');
+    try {
+      fs.mkdirSync(tmpDataDir, { recursive: true });
+      if (fs.existsSync(BUNDLED_DATA_DIR)) {
+        for (const filename of [
+          'rbac-config.json',
+          'cms-store.json',
+          'coordinator-hours.json',
+          'visitor-analytics.json',
+        ]) {
+          const src = path.join(BUNDLED_DATA_DIR, filename);
+          const dest = path.join(tmpDataDir, filename);
+          if (fs.existsSync(src) && !fs.existsSync(dest)) {
+            fs.copyFileSync(src, dest);
+          }
+        }
+      }
+    } catch {
+      // Ignore seeding failures; in-memory fallback remains active
+    }
+    return tmpDataDir;
+  }
+  return BUNDLED_DATA_DIR;
+}
+
+function resolveServerlessFallbackSecret(): string | undefined {
+  if (!isVercelRuntime()) return undefined;
+  const seedMaterial = [
+    process.env.PORTAL_TOKEN_SECRET || '',
+    process.env.TOKEN_SIGNING_SECRET || '',
+    process.env.SUPERADMIN_PASSWORD || '',
+    process.env.SUPERADMIN_EMAIL || '',
+    process.env.RAZORPAY_KEY_SECRET || '',
+    process.env.VERCEL_PROJECT_ID || '',
+    FIREBASE_PROJECT_ID || '',
+  ].join('|');
+  return crypto
+    .createHmac('sha256', 'nss-gec-godda-serverless-token-key-v1')
+    .update(seedMaterial)
+    .digest('hex');
+}
+
+function resolveEffectiveAppUrl(): string | undefined {
+  const explicit = String(process.env.APP_URL || '').trim();
+  if (explicit) return explicit;
+  const prodDomain = String(process.env.VERCEL_PROJECT_PRODUCTION_URL || '').trim();
+  if (prodDomain) return `https://${prodDomain}`;
+  const vercelUrl = String(process.env.VERCEL_URL || '').trim();
+  if (vercelUrl) return `https://${vercelUrl}`;
+  return undefined;
+}
+
+const ANALYTICS_DATA_DIR = resolveRuntimeDataDir();
+const storeMgr = createStoreManager(ANALYTICS_DATA_DIR, {
+  fallbackSigningSecret: resolveServerlessFallbackSecret(),
+  seedDataDir: BUNDLED_DATA_DIR,
+});
 
 async function fetchPublicStoreSettings(): Promise<StoreSettings> {
   let merged = { ...DEFAULT_SERVER_STORE_SETTINGS };
@@ -622,7 +689,7 @@ function requirePortalRoles(
       req.headers.origin,
       req.headers.host,
       req.headers['x-forwarded-host'],
-      process.env.APP_URL
+      resolveEffectiveAppUrl()
     )
   ) {
     res.status(403).json({ error: 'Cross-origin mutation blocked.' });
@@ -740,10 +807,46 @@ async function resolveVerifiedStaffRole(
   }
 }
 
-async function startServer() {
+function normalizeVercelRewritePath(req: express.Request): void {
+  const rawUrl = req.url || '/';
+  if (!rawUrl.includes('__vercel_path=')) return;
+  try {
+    const parsed = new URL(rawUrl, 'http://localhost');
+    const vercelPath = parsed.searchParams.get('__vercel_path');
+    if (vercelPath) {
+      const safePath = vercelPath.startsWith('/') ? vercelPath : `/${vercelPath}`;
+      const isAllowedTarget =
+        safePath === '/api' ||
+        safePath.startsWith('/api/') ||
+        safePath.startsWith('/uploads/') ||
+        safePath === '/robots.txt' ||
+        safePath === '/sitemap.xml';
+      if (isAllowedTarget) {
+        parsed.searchParams.delete('__vercel_path');
+        const qs = parsed.searchParams.toString();
+        req.url = qs ? `${safePath}?${qs}` : safePath;
+      }
+    }
+  } catch {
+    // Keep original req.url if malformed
+  }
+}
+
+export interface CreateServerAppOptions {
+  includeFrontend?: boolean;
+}
+
+export async function createServerApp(
+  options: CreateServerAppOptions = {}
+): Promise<express.Express> {
+  const includeFrontend = options.includeFrontend ?? true;
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  app.use((req, _res, next) => {
+    normalizeVercelRewritePath(req);
+    next();
+  });
   app.use(gzipResponseMiddleware);
 
   // Security & caching headers safe for AI Studio preview iframe and Firebase Auth popups
@@ -762,6 +865,24 @@ async function startServer() {
   const importJsonParser = express.json({ limit: '2mb' });
   const uploadJsonParser = express.json({ limit: '15mb' });
   app.use((req, res, next) => {
+    const rawReq = req as express.Request & { _body?: boolean };
+    if (rawReq._body) {
+      next();
+      return;
+    }
+    if (req.body !== undefined) {
+      if (typeof req.body === 'string' && /json/i.test(String(req.headers['content-type'] || ''))) {
+        try {
+          req.body = req.body.trim() ? JSON.parse(req.body) : {};
+        } catch {
+          res.status(400).json({ error: 'Invalid JSON request body.' });
+          return;
+        }
+      }
+      rawReq._body = true;
+      next();
+      return;
+    }
     if (req.path === '/api/admin/upload' || req.path === '/api/superadmin/upload') {
       uploadJsonParser(req, res, next);
       return;
@@ -2643,49 +2764,78 @@ async function startServer() {
   });
 
   app.get('/robots.txt', (req, res) => {
-    const inferredOrigin = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+    const inferredOrigin = resolveEffectiveAppUrl() || `${req.protocol}://${req.get('host')}`;
     const baseUrl = normalizeBaseUrl(inferredOrigin);
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.type('text/plain; charset=utf-8').send(buildRobotsTxt(baseUrl));
   });
 
   app.get('/sitemap.xml', (req, res) => {
-    const inferredOrigin = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+    const inferredOrigin = resolveEffectiveAppUrl() || `${req.protocol}://${req.get('host')}`;
     const baseUrl = normalizeBaseUrl(inferredOrigin);
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.type('application/xml; charset=utf-8').send(buildSitemapXml(baseUrl));
   });
 
-  if (process.env.NODE_ENV !== 'production') {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.resolve(__dirname, 'dist');
-    app.use(
-      express.static(distPath, {
-        setHeaders(res, filePath) {
-          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          } else if (filePath.endsWith('.html')) {
-            res.setHeader('Cache-Control', 'no-cache');
-          } else {
-            res.setHeader('Cache-Control', 'public, max-age=604800');
-          }
-        },
-      })
-    );
-    app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
+  if (includeFrontend) {
+    if (process.env.NODE_ENV !== 'production' && !isVercelRuntime()) {
+      const viteModuleName = 'vite';
+      const { createServer: createViteServer } = (await import(viteModuleName)) as typeof import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distPath = path.resolve(__dirname, 'dist');
+      app.use(
+        express.static(distPath, {
+          setHeaders(res, filePath) {
+            if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            } else if (filePath.endsWith('.html')) {
+              res.setHeader('Cache-Control', 'no-cache');
+            } else {
+              res.setHeader('Cache-Control', 'public, max-age=604800');
+            }
+          },
+        })
+      );
+      app.get('*', (_req, res) => {
+        res.setHeader('Cache-Control', 'no-cache');
+        res.sendFile(path.join(distPath, 'index.html'));
+      });
+    }
   }
 
+  return app;
+}
+
+let cachedVercelAppPromise: Promise<express.Express> | null = null;
+
+export function getVercelApp(): Promise<express.Express> {
+  if (!cachedVercelAppPromise) {
+    cachedVercelAppPromise = createServerApp({ includeFrontend: false });
+  }
+  return cachedVercelAppPromise;
+}
+
+function isDirectServerEntrypoint(): boolean {
+  if (isVercelRuntime() || !process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename);
+  } catch {
+    return path.resolve(process.argv[1]) === path.resolve(__filename);
+  }
+}
+
+async function startStandaloneServer() {
+  const app = await createServerApp({ includeFrontend: true });
   app.listen(PORT, HOST, () => {
     console.log(`NSS GEC Godda server listening on http://${HOST}:${PORT}`);
   });
 }
 
-void startServer();
+if (isDirectServerEntrypoint()) {
+  void startStandaloneServer();
+}
