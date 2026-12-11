@@ -2311,28 +2311,25 @@ function extractPortalSession(req) {
     };
   }
   if (role === "admin") {
-    const acc = storeMgr.rbacConfig.adminAccounts.find(
-      (a) => a.id === sub || normalizeAdminId(a.adminId) === normalizeAdminId(sub)
-    );
-    if (acc) {
-      if (acc.disabled) {
-        return null;
-      }
-      return {
-        role: "admin",
-        subject: acc.adminId,
-        displayName: acc.displayName,
-        adminRecordId: acc.id,
-        expiresAt: new Date(exp).toISOString()
-      };
-    }
-    if (isVercelRuntime() && verified.payload.adminId) {
+    if (verified.payload.adminId) {
       return {
         role: "admin",
         subject: verified.payload.adminId,
         displayName: verified.payload.displayName || verified.payload.adminId,
         adminRecordId: sub,
         tokenPermissions: verified.payload.permissions,
+        expiresAt: new Date(exp).toISOString()
+      };
+    }
+    const acc = storeMgr.rbacConfig.adminAccounts.find(
+      (a) => a.id === sub || normalizeAdminId(a.adminId) === normalizeAdminId(sub)
+    );
+    if (acc && !acc.disabled) {
+      return {
+        role: "admin",
+        subject: acc.adminId,
+        displayName: acc.displayName,
+        adminRecordId: acc.id,
         expiresAt: new Date(exp).toISOString()
       };
     }
@@ -2377,12 +2374,12 @@ function resolveSessionEffectivePermissions(session) {
   if (session.role === "superadmin") {
     return { ...DEFAULT_ADMIN_PERMISSIONS };
   }
+  if (session.tokenPermissions) {
+    return normalizeAdminPermissionMap(session.tokenPermissions, DEFAULT_ADMIN_PERMISSIONS);
+  }
   const acc = storeMgr.rbacConfig.adminAccounts.find(
     (a) => session.adminRecordId && a.id === session.adminRecordId || normalizeAdminId(a.adminId) === normalizeAdminId(session.subject)
   );
-  if (!acc && session.tokenPermissions) {
-    return normalizeAdminPermissionMap(session.tokenPermissions, storeMgr.rbacConfig.adminPermissions);
-  }
   return resolveEffectiveAdminPermissions(
     storeMgr.rbacConfig.adminPermissions,
     acc?.permissionOverrides
@@ -2411,6 +2408,99 @@ function resolveRazorpayCredentials() {
     return { keyId: ov.keyId.trim(), keySecret: ov.keySecret.trim(), source: "override" };
   }
   return { keyId: "", keySecret: "", source: "none" };
+}
+async function fetchFirestoreDocWithToken(docPath, idToken) {
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/${docPath}`;
+  const resp = await fetch(url, {
+    headers: { Authorization: `Bearer ${idToken}` }
+  });
+  if (resp.status === 404) {
+    return { exists: false, fields: {} };
+  }
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "");
+    throw new Error(`Firestore read denied (${resp.status}) on ${docPath}: ${errText}`);
+  }
+  const docJson = await resp.json();
+  return {
+    exists: true,
+    fields: decodeFirestoreFields(docJson.fields)
+  };
+}
+async function fetchFirestoreAdminAccessProfile(params) {
+  const emptyFallback = {
+    exists: false,
+    fields: {}
+  };
+  const [adminRoleDoc, adminAccountDoc, globalPermsDoc] = await Promise.all([
+    fetchFirestoreDocWithToken(`admins/${encodeURIComponent(params.uid)}`, params.idToken),
+    fetchFirestoreDocWithToken(`adminAccounts/${encodeURIComponent(params.uid)}`, params.idToken).catch(
+      () => emptyFallback
+    ),
+    fetchFirestoreDocWithToken("adminSettings/globalPermissions", params.idToken).catch(
+      () => emptyFallback
+    )
+  ]);
+  if (!adminRoleDoc.exists) {
+    return {
+      authorized: false,
+      disabled: false,
+      role: "admin",
+      adminId: "",
+      displayName: "",
+      effectivePermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
+      error: "Invalid Admin ID or account does not have Administrator privileges."
+    };
+  }
+  const role = String(adminRoleDoc.fields.role || "");
+  if (role !== "admin" && role !== "super_admin") {
+    return {
+      authorized: false,
+      disabled: false,
+      role: "admin",
+      adminId: "",
+      displayName: "",
+      effectivePermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
+      error: "Administrator privileges are not assigned to this account."
+    };
+  }
+  if (role === "admin" && !adminAccountDoc.exists) {
+    return {
+      authorized: false,
+      disabled: false,
+      role: "admin",
+      adminId: "",
+      displayName: "",
+      effectivePermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
+      error: "Admin profile not found in Firestore. Contact Superadmin."
+    };
+  }
+  if (adminAccountDoc.exists && adminAccountDoc.fields.disabled === true) {
+    return {
+      authorized: false,
+      disabled: true,
+      role: role === "super_admin" ? "super_admin" : "admin",
+      adminId: String(adminAccountDoc.fields.adminId || ""),
+      displayName: String(adminAccountDoc.fields.displayName || ""),
+      effectivePermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
+      error: "Invalid Admin ID, account disabled, or wrong passcode."
+    };
+  }
+  const globalPerms = globalPermsDoc.exists ? normalizeAdminPermissionMap(globalPermsDoc.fields.permissions, DEFAULT_ADMIN_PERMISSIONS) : { ...DEFAULT_ADMIN_PERMISSIONS };
+  const overrides = adminAccountDoc.exists ? normalizeAdminPermissionOverrides(adminAccountDoc.fields.permissionOverrides) : {};
+  const effectivePermissions = role === "super_admin" && !adminAccountDoc.exists ? { ...DEFAULT_ADMIN_PERMISSIONS } : resolveEffectiveAdminPermissions(globalPerms, overrides);
+  const resolvedAdminId = normalizeAdminId(String(adminAccountDoc.fields.adminId || params.requestedAdminId || "")) || params.email || params.uid;
+  const resolvedDisplayName = String(adminAccountDoc.fields.displayName || "").trim() || resolvedAdminId;
+  return {
+    authorized: true,
+    disabled: false,
+    role: role === "super_admin" ? "super_admin" : "admin",
+    adminId: resolvedAdminId,
+    displayName: resolvedDisplayName,
+    effectivePermissions
+  };
 }
 async function resolveVerifiedStaffRole(uid, email, idToken) {
   if (!FIREBASE_PROJECT_ID) return null;
@@ -3005,21 +3095,19 @@ async function createServerApp(options = {}) {
   app.get("/api/admin/auth/status", (_req, res) => {
     try {
       res.setHeader("Cache-Control", "no-store");
-      const activeCount = storeMgr.rbacConfig.adminAccounts.filter((a) => !a.disabled).length;
       res.json({
-        hasActiveAdmins: activeCount > 0,
-        activeAdminCount: activeCount
+        firebaseAuthBacked: true
       });
     } catch (err) {
       const details = err instanceof Error ? err.message : String(err);
       res.status(500).json({ error: "Unable to inspect admin auth status.", details });
     }
   });
-  const handleAdminLogin = (req, res) => {
+  const handleAdminLogin = async (req, res) => {
     try {
       res.setHeader("Cache-Control", "no-store");
       const clientIp = resolveClientIp(req);
-      const rateDecision = limiter.checkAndRecord(`admin_portal_login:${clientIp}`, 10, 15 * 60 * 1e3);
+      const rateDecision = limiter.checkAndRecord(`admin_portal_login:${clientIp}`, 15, 15 * 60 * 1e3);
       if (!rateDecision.allowed) {
         res.setHeader("Retry-After", String(rateDecision.retryAfterSeconds));
         res.status(429).json({
@@ -3032,52 +3120,51 @@ async function createServerApp(options = {}) {
         return;
       }
       const body = req.body;
-      const rawAdminId = typeof body.adminId === "string" ? body.adminId : "";
-      const adminId = normalizeAdminId(rawAdminId);
-      const passcode = typeof body.passcode === "string" ? body.passcode : "";
-      if (!adminId || !isValidAdminId(adminId) || !passcode || passcode.length > 256) {
-        res.status(400).json({ error: "Enter a valid Admin ID and Admin Passcode." });
+      const firebaseIdToken = typeof body.firebaseIdToken === "string" ? body.firebaseIdToken.trim() : "";
+      const requestedAdminId = typeof body.adminId === "string" ? body.adminId.trim() : "";
+      if (!firebaseIdToken || firebaseIdToken.length < 20) {
+        res.status(400).json({
+          error: "Firebase authentication token is required. Sign in with your Admin ID or Google account."
+        });
         return;
       }
-      const account = storeMgr.rbacConfig.adminAccounts.find(
-        (a) => normalizeAdminId(a.adminId) === adminId
-      );
-      if (!account || account.disabled) {
-        console.warn("[auth] Admin login rejected: unknown or disabled account", { adminId });
-        res.status(401).json({ error: "Invalid Admin ID, account disabled, or wrong passcode." });
+      const decoded = await verifyFirebaseIdToken(firebaseIdToken);
+      const profile = await fetchFirestoreAdminAccessProfile({
+        uid: decoded.uid,
+        email: decoded.email,
+        idToken: firebaseIdToken,
+        requestedAdminId
+      });
+      if (!profile.authorized) {
+        res.status(profile.disabled ? 403 : 401).json({
+          error: profile.error || "Invalid Admin ID, account disabled, or wrong passcode."
+        });
         return;
       }
-      const valid = verifySecretScrypt(passcode, account.passcodeSalt, account.passcodeHash);
-      if (!valid) {
-        console.warn("[auth] Admin login rejected: invalid passcode", { adminId });
-        res.status(401).json({ error: "Invalid Admin ID or Admin Passcode." });
-        return;
-      }
-      const effectivePermissions = resolveEffectiveAdminPermissions(
-        storeMgr.rbacConfig.adminPermissions,
-        account.permissionOverrides
-      );
       const issued = issuePortalToken({
         role: "admin",
-        subject: account.id,
+        subject: decoded.uid,
         signingSecret: getPortalTokenSigningSecret(),
-        adminId: account.adminId,
-        displayName: account.displayName,
-        permissions: effectivePermissions
+        adminId: profile.adminId,
+        displayName: profile.displayName,
+        permissions: profile.effectivePermissions
       });
       setPortalSessionCookie(req, res, issued.token);
       res.json({
         authenticated: true,
         role: "admin",
-        subject: account.adminId,
-        displayName: account.displayName,
-        permissions: effectivePermissions,
+        subject: profile.adminId,
+        displayName: profile.displayName,
+        permissions: profile.effectivePermissions,
         token: issued.token,
         expiresAt: issued.expiresAt
       });
     } catch (err) {
-      console.error("[auth] Admin login internal error:", err instanceof Error ? err.message : String(err));
-      res.status(500).json({ error: "Internal server error during Admin sign-in." });
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[auth] Admin login error:", msg);
+      res.status(401).json({
+        error: msg.includes("Firebase ID token") || msg.includes("expired") ? "Invalid or expired Firebase sign-in session. Please try signing in again." : msg || "Internal server error during Admin sign-in."
+      });
     }
   };
   app.post("/api/admin/login", handleAdminLogin);
@@ -3525,9 +3612,47 @@ async function createServerApp(options = {}) {
     const url = await storeMgr.saveUploadedFile(filename, buf);
     res.json({ url });
   });
-  app.get("/api/admin/permissions", (req, res) => {
+  app.get("/api/admin/permissions", async (req, res) => {
     const session = requireAdminOrSuperadmin(req, res);
     if (!session) return;
+    const rawFirebaseToken = req.headers["x-firebase-id-token"];
+    const firebaseIdToken = typeof rawFirebaseToken === "string" ? rawFirebaseToken.trim() : "";
+    if (session.role === "admin" && firebaseIdToken.length > 20) {
+      try {
+        const decoded = await verifyFirebaseIdToken(firebaseIdToken);
+        if (!session.adminRecordId || decoded.uid === session.adminRecordId) {
+          const profile = await fetchFirestoreAdminAccessProfile({
+            uid: decoded.uid,
+            email: decoded.email,
+            idToken: firebaseIdToken,
+            requestedAdminId: session.subject
+          });
+          if (!profile.authorized) {
+            clearPortalSessionCookie(req, res);
+            res.status(403).json({
+              error: profile.error || "Admin account disabled or revoked."
+            });
+            return;
+          }
+          const issued = issuePortalToken({
+            role: "admin",
+            subject: decoded.uid,
+            signingSecret: getPortalTokenSigningSecret(),
+            adminId: profile.adminId,
+            displayName: profile.displayName,
+            permissions: profile.effectivePermissions
+          });
+          setPortalSessionCookie(req, res, issued.token);
+          res.json({
+            role: "admin",
+            permissions: profile.effectivePermissions,
+            refreshedToken: issued.token
+          });
+          return;
+        }
+      } catch {
+      }
+    }
     res.json({
       role: session.role,
       permissions: resolveSessionEffectivePermissions(session)

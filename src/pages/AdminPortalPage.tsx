@@ -31,6 +31,8 @@ import {
   X,
 } from 'lucide-react';
 import { fetchAllAdminCollections } from '../firebase/services';
+import { useAuth } from '../firebase/AuthContext';
+import { subscribeToLiveAdminAccountAndPermissions } from '../firebase/adminRbacService';
 import type {
   Achievement,
   AttendanceRecord,
@@ -65,8 +67,10 @@ import type {
 import {
   DEFAULT_ADMIN_PERMISSIONS,
   normalizeAdminPermissionMap,
+  resolveEffectiveAdminPermissions,
   type AdminPermissionKey,
   type AdminPermissionMap,
+  type AdminPermissionOverrides,
 } from '../utils/adminPermissions';
 import { DEFAULT_SERVICE_HOURS_RULES } from '../utils/hours';
 import {
@@ -300,6 +304,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   professorMessages,
   onRefreshSiteContent,
 }) => {
+  const { user: firebaseUser, logout: firebaseLogout } = useAuth();
   const navigate = useNavigate();
 
   const [checkingSession, setCheckingSession] = useState(true);
@@ -307,6 +312,8 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const [permissions, setPermissions] = useState<AdminPermissionMap>({
     ...DEFAULT_ADMIN_PERMISSIONS,
   });
+  const [liveGlobalPermissions, setLiveGlobalPermissions] = useState<AdminPermissionMap | null>(null);
+  const [liveAccountOverrides, setLiveAccountOverrides] = useState<AdminPermissionOverrides | null>(null);
   const [activeTab, setActiveTab] = useState<AdminWorkspaceTabKey>('overview');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarQuery, setSidebarQuery] = useState('');
@@ -347,16 +354,33 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
 
   const syncPermissions = useCallback(async () => {
     try {
-      const res = await portalFetch<{ permissions?: AdminPermissionMap }>(
-        '/api/admin/permissions'
-      );
+      const headers: Record<string, string> = {};
+      if (firebaseUser) {
+        try {
+          const idToken = await firebaseUser.getIdToken();
+          if (idToken) headers['X-Firebase-ID-Token'] = idToken;
+        } catch {
+          // Proceed with portal token
+        }
+      }
+      const res = await portalFetch<{
+        permissions?: AdminPermissionMap;
+        refreshedToken?: string;
+      }>('/api/admin/permissions', { headers });
+      if (res.refreshedToken) {
+        setInMemoryPortalToken(res.refreshedToken, 'admin');
+      }
       if (res.permissions) {
         setPermissions(normalizeAdminPermissionMap(res.permissions, DEFAULT_ADMIN_PERMISSIONS));
       }
-    } catch {
-      // If session revoked or disabled (401/403), next session poll or refresh handles it cleanly
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('401') || msg.includes('403') || msg.toLowerCase().includes('disabled')) {
+        setInMemoryPortalToken(null, null);
+        setSession(null);
+      }
     }
-  }, []);
+  }, [firebaseUser]);
 
   const loadSession = useCallback(async () => {
     setCheckingSession(true);
@@ -449,6 +473,44 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
     }
   }, [session, loadData]);
 
+  // Real-time Firestore listener for live permission locks & instant revocation when Superadmin disables/deletes account
+  useEffect(() => {
+    if (!session || session.role !== 'admin' || !firebaseUser?.uid) return;
+    const revokeAndLogout = () => {
+      void fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
+      void firebaseLogout('Your Admin access was disabled or revoked by the Superadmin.').catch(() => undefined);
+      setInMemoryPortalToken(null, null);
+      setSession(null);
+    };
+
+    const unsubscribe = subscribeToLiveAdminAccountAndPermissions({
+      uid: firebaseUser.uid,
+      onAccountSnapshot: ({ exists, disabled, permissionOverrides }) => {
+        if (!exists || disabled) {
+          revokeAndLogout();
+          return;
+        }
+        setLiveAccountOverrides(permissionOverrides);
+      },
+      onGlobalPermissionsSnapshot: (globalPerms) => {
+        setLiveGlobalPermissions(globalPerms);
+      },
+      onPermissionRevoked: revokeAndLogout,
+    });
+    return () => unsubscribe();
+  }, [session, firebaseUser?.uid, firebaseLogout]);
+
+  useEffect(() => {
+    if (!liveGlobalPermissions && !liveAccountOverrides) return;
+    setPermissions((prev) =>
+      resolveEffectiveAdminPermissions(
+        liveGlobalPermissions || prev,
+        liveAccountOverrides || {}
+      )
+    );
+    void syncPermissions();
+  }, [liveGlobalPermissions, liveAccountOverrides, syncPermissions]);
+
   // Real-time permission sync on tab focus & periodic poll so Superadmin changes lock/unlock live
   useEffect(() => {
     if (!session || session.role !== 'admin') return;
@@ -480,6 +542,11 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
       await portalFetch('/api/auth/logout', { method: 'POST' });
     } catch {
       // Ignore network error on logout
+    }
+    try {
+      await firebaseLogout();
+    } catch {
+      // Ignore Firebase signOut error
     }
     setInMemoryPortalToken(null, null);
     setSession(null);

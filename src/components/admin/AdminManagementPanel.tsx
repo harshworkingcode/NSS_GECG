@@ -1,12 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertCircle,
   Ban,
   CheckCircle2,
+  Database,
   Edit3,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
+  LogOut,
   Plus,
   RefreshCw,
   Save,
@@ -16,6 +19,18 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { useAuth } from '../../firebase/AuthContext';
+import { BOOTSTRAP_SUPER_ADMIN_EMAIL } from '../../firebase/config';
+import {
+  createAdminAccountInFirestore,
+  deleteAdminAccountInFirestore,
+  extractFriendlyFirebaseError,
+  getGlobalPermissionsFromFirestore,
+  listAdminAccountsFromFirestore,
+  saveGlobalPermissionsToFirestore,
+  updateAdminAccountInFirestore,
+  type FirestoreAdminAccountRecord,
+} from '../../firebase/adminRbacService';
 import {
   ADMIN_PERMISSION_DEFINITIONS,
   DEFAULT_ADMIN_PERMISSIONS,
@@ -27,29 +42,37 @@ import {
   type AdminPermissionOverrides,
 } from '../../utils/adminPermissions';
 import { portalFetch } from '../../utils/portalApi';
-
-export interface PublicAdminAccountSummary {
-  id: string;
-  adminId: string;
-  displayName: string;
-  disabled: boolean;
-  permissionOverrides?: AdminPermissionOverrides;
-  createdAt: string;
-  updatedAt: string;
-  lastLoginAt: string | null;
-}
+import type { PublicAdminAccountSummary } from '../../utils/rbacAuth';
 
 interface AdminManagementPanelProps {
   onFeedback: (msg: string, isError?: boolean) => void;
 }
 
 export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFeedback }) => {
-  const [accounts, setAccounts] = useState<PublicAdminAccountSummary[]>([]);
+  const {
+    user,
+    role,
+    initialSetupLocked,
+    isSuperAdmin,
+    loading: authLoading,
+    authError,
+    signInWithGoogle,
+    claimInitialSuperAdmin,
+    logout: firebaseLogout,
+  } = useAuth();
+
+  const [accounts, setAccounts] = useState<FirestoreAdminAccountRecord[]>([]);
+  const [legacyAccounts, setLegacyAccounts] = useState<PublicAdminAccountSummary[]>([]);
   const [globalPermissions, setGlobalPermissions] = useState<AdminPermissionMap>({
     ...DEFAULT_ADMIN_PERMISSIONS,
   });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [savingGlobalPerms, setSavingGlobalPerms] = useState(false);
+
+  const [linkingGoogle, setLinkingGoogle] = useState(false);
+  const [claimingBootstrap, setClaimingBootstrap] = useState(false);
+  const [bootstrapKey, setBootstrapKey] = useState('');
+  const [setupKeyRequired, setSetupKeyRequired] = useState(false);
 
   const [newAdminId, setNewAdminId] = useState('');
   const [newDisplayName, setNewDisplayName] = useState('');
@@ -57,43 +80,87 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
   const [showNewPasscode, setShowNewPasscode] = useState(false);
   const [creating, setCreating] = useState(false);
 
-  const [editingAccount, setEditingAccount] = useState<PublicAdminAccountSummary | null>(null);
+  const [editingAccount, setEditingAccount] = useState<FirestoreAdminAccountRecord | null>(null);
   const [editAdminId, setEditAdminId] = useState('');
   const [editDisplayName, setEditDisplayName] = useState('');
   const [editPasscode, setEditPasscode] = useState('');
   const [editDisabled, setEditDisabled] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const [overrideTarget, setOverrideTarget] = useState<PublicAdminAccountSummary | null>(null);
+  const [overrideTarget, setOverrideTarget] = useState<FirestoreAdminAccountRecord | null>(null);
   const [overrideDraft, setOverrideDraft] = useState<AdminPermissionOverrides>({});
   const [savingOverrides, setSavingOverrides] = useState(false);
 
-  const [deleteTarget, setDeleteTarget] = useState<PublicAdminAccountSummary | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FirestoreAdminAccountRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/admin/bootstrap-policy')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { setupKeyRequired?: boolean } | null) => {
+        if (!cancelled && data) {
+          setSetupKeyRequired(Boolean(data.setupKeyRequired));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const loadAdminsAndPermissions = useCallback(async () => {
+    if (!isSuperAdmin) return;
     setLoading(true);
     try {
-      const [adminsRes, permsRes] = await Promise.all([
-        portalFetch<{ accounts: PublicAdminAccountSummary[] }>('/api/superadmin/admins'),
-        portalFetch<{ globalPermissions?: AdminPermissionMap }>('/api/superadmin/permissions'),
+      const [fsAccounts, fsGlobalPerms, legacyRes] = await Promise.all([
+        listAdminAccountsFromFirestore(),
+        getGlobalPermissionsFromFirestore(),
+        portalFetch<{ accounts?: PublicAdminAccountSummary[] }>('/api/superadmin/admins').catch(
+          () => ({ accounts: [] })
+        ),
       ]);
-      setAccounts(adminsRes.accounts || []);
-      if (permsRes.globalPermissions) {
-        setGlobalPermissions(
-          normalizeAdminPermissionMap(permsRes.globalPermissions, DEFAULT_ADMIN_PERMISSIONS)
-        );
-      }
+      setAccounts(fsAccounts);
+      setGlobalPermissions(fsGlobalPerms);
+
+      const firestoreIds = new Set(fsAccounts.map((a) => a.adminId));
+      const pendingLegacy = (legacyRes.accounts || []).filter(
+        (leg) => !firestoreIds.has(String(leg.adminId || '').toUpperCase())
+      );
+      setLegacyAccounts(pendingLegacy);
     } catch (err) {
-      onFeedback(err instanceof Error ? err.message : 'Unable to load admin accounts.', true);
+      onFeedback(extractFriendlyFirebaseError(err), true);
     } finally {
       setLoading(false);
     }
-  }, [onFeedback]);
+  }, [isSuperAdmin, onFeedback]);
 
   useEffect(() => {
-    void loadAdminsAndPermissions();
-  }, [loadAdminsAndPermissions]);
+    if (isSuperAdmin) {
+      void loadAdminsAndPermissions();
+    }
+  }, [isSuperAdmin, loadAdminsAndPermissions]);
+
+  const handleLinkSuperadminGoogle = async () => {
+    setLinkingGoogle(true);
+    try {
+      await signInWithGoogle();
+    } finally {
+      setLinkingGoogle(false);
+    }
+  };
+
+  const handleActivateBootstrapSuperadmin = async () => {
+    setClaimingBootstrap(true);
+    try {
+      await claimInitialSuperAdmin(bootstrapKey);
+      onFeedback('Superadmin Firebase role activated and locked in Firestore.');
+    } catch (err) {
+      onFeedback(err instanceof Error ? err.message : 'Unable to activate Superadmin role.', true);
+    } finally {
+      setClaimingBootstrap(false);
+    }
+  };
 
   const handleToggleGlobalPermission = (key: AdminPermissionKey) => {
     setGlobalPermissions((prev) => ({
@@ -103,27 +170,14 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
   };
 
   const handleSaveGlobalPermissions = async () => {
+    if (!user) return;
     setSavingGlobalPerms(true);
     try {
-      const res = await portalFetch<{
-        globalPermissions: AdminPermissionMap;
-        accounts?: PublicAdminAccountSummary[];
-      }>('/api/superadmin/permissions', {
-        method: 'PUT',
-        body: JSON.stringify({ globalPermissions }),
-      });
-      setGlobalPermissions(
-        normalizeAdminPermissionMap(res.globalPermissions, DEFAULT_ADMIN_PERMISSIONS)
-      );
-      if (Array.isArray(res.accounts)) {
-        setAccounts(res.accounts);
-      }
-      onFeedback('Saved Website & Module Edit Permissions for Admin accounts.');
+      const saved = await saveGlobalPermissionsToFirestore(globalPermissions, user.uid);
+      setGlobalPermissions(saved);
+      onFeedback('Saved Website & Module Edit Permissions permanently to Firestore.');
     } catch (err) {
-      onFeedback(
-        err instanceof Error ? err.message : 'Failed to save Admin permissions.',
-        true
-      );
+      onFeedback(extractFriendlyFirebaseError(err), true);
     } finally {
       setSavingGlobalPerms(false);
     }
@@ -131,6 +185,7 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
 
   const handleCreateAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user || creating) return;
     const cleanedId = newAdminId.trim().toUpperCase();
     const cleanedName = newDisplayName.trim();
     if (!cleanedId || cleanedName.length < 2 || newPasscode.length < 6) {
@@ -143,30 +198,26 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
 
     setCreating(true);
     try {
-      const res = await portalFetch<{ account: PublicAdminAccountSummary }>(
-        '/api/superadmin/admins',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            adminId: cleanedId,
-            displayName: cleanedName,
-            passcode: newPasscode,
-          }),
-        }
-      );
-      setAccounts((prev) => [res.account, ...prev]);
+      const created = await createAdminAccountInFirestore({
+        adminId: cleanedId,
+        displayName: cleanedName,
+        passcode: newPasscode,
+        actorUid: user.uid,
+      });
+      setAccounts((prev) => [created, ...prev]);
+      setLegacyAccounts((prev) => prev.filter((l) => l.adminId !== created.adminId));
       setNewAdminId('');
       setNewDisplayName('');
       setNewPasscode('');
-      onFeedback(`Created Admin ID "${res.account.adminId}".`);
+      onFeedback(`Created persistent Admin ID "${created.adminId}" in Firestore & Firebase Auth.`);
     } catch (err) {
-      onFeedback(err instanceof Error ? err.message : 'Failed to create Admin account.', true);
+      onFeedback(extractFriendlyFirebaseError(err), true);
     } finally {
       setCreating(false);
     }
   };
 
-  const openEditModal = (acc: PublicAdminAccountSummary) => {
+  const openEditModal = (acc: FirestoreAdminAccountRecord) => {
     setEditingAccount(acc);
     setEditAdminId(acc.adminId);
     setEditDisplayName(acc.displayName);
@@ -176,32 +227,30 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingAccount) return;
+    if (!editingAccount || !user || savingEdit) return;
     setSavingEdit(true);
     try {
-      const res = await portalFetch<{ account: PublicAdminAccountSummary }>(
-        `/api/superadmin/admins/${encodeURIComponent(editingAccount.id)}`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({
-            adminId: editAdminId.trim().toUpperCase(),
-            displayName: editDisplayName.trim(),
-            disabled: editDisabled,
-            ...(editPasscode ? { passcode: editPasscode } : {}),
-          }),
-        }
+      const updated = await updateAdminAccountInFirestore({
+        currentAccount: editingAccount,
+        nextAdminId: editAdminId.trim().toUpperCase(),
+        nextDisplayName: editDisplayName.trim(),
+        nextDisabled: editDisabled,
+        ...(editPasscode ? { nextPasscode: editPasscode } : {}),
+        actorUid: user.uid,
+      });
+      setAccounts((prev) =>
+        prev.map((a) => (a.id === editingAccount.id ? updated : a))
       );
-      setAccounts((prev) => prev.map((a) => (a.id === res.account.id ? res.account : a)));
       setEditingAccount(null);
-      onFeedback(`Updated Admin account "${res.account.adminId}".`);
+      onFeedback(`Updated Admin account "${updated.adminId}" in Firestore.`);
     } catch (err) {
-      onFeedback(err instanceof Error ? err.message : 'Unable to update Admin account.', true);
+      onFeedback(extractFriendlyFirebaseError(err), true);
     } finally {
       setSavingEdit(false);
     }
   };
 
-  const openOverridesModal = (acc: PublicAdminAccountSummary) => {
+  const openOverridesModal = (acc: FirestoreAdminAccountRecord) => {
     setOverrideTarget(acc);
     setOverrideDraft(normalizeAdminPermissionOverrides(acc.permissionOverrides));
   };
@@ -222,65 +271,196 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
   };
 
   const handleSaveAccountOverrides = async () => {
-    if (!overrideTarget) return;
+    if (!overrideTarget || !user || savingOverrides) return;
     setSavingOverrides(true);
     try {
-      const res = await portalFetch<{ account: PublicAdminAccountSummary }>(
-        `/api/superadmin/admins/${encodeURIComponent(overrideTarget.id)}`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({ permissionOverrides: overrideDraft }),
-        }
-      );
-      setAccounts((prev) => prev.map((a) => (a.id === res.account.id ? res.account : a)));
+      const updated = await updateAdminAccountInFirestore({
+        currentAccount: overrideTarget,
+        nextPermissionOverrides: overrideDraft,
+        actorUid: user.uid,
+      });
+      setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
       setOverrideTarget(null);
-      onFeedback(`Saved permission overrides for Admin "${res.account.adminId}".`);
+      onFeedback(`Saved permission overrides for Admin "${updated.adminId}" in Firestore.`);
     } catch (err) {
-      onFeedback(
-        err instanceof Error ? err.message : 'Unable to update per-Admin permissions.',
-        true
-      );
+      onFeedback(extractFriendlyFirebaseError(err), true);
     } finally {
       setSavingOverrides(false);
     }
   };
 
-  const handleToggleDisabled = async (acc: PublicAdminAccountSummary) => {
+  const handleToggleDisabled = async (acc: FirestoreAdminAccountRecord) => {
+    if (!user) return;
     try {
-      const res = await portalFetch<{ account: PublicAdminAccountSummary }>(
-        `/api/superadmin/admins/${encodeURIComponent(acc.id)}`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({ disabled: !acc.disabled }),
-        }
-      );
-      setAccounts((prev) => prev.map((a) => (a.id === res.account.id ? res.account : a)));
+      const updated = await updateAdminAccountInFirestore({
+        currentAccount: acc,
+        nextDisabled: !acc.disabled,
+        actorUid: user.uid,
+      });
+      setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
       onFeedback(
-        res.account.disabled
-          ? `Disabled "${res.account.adminId}". Active sessions for this ID are now blocked.`
-          : `Re-enabled "${res.account.adminId}".`
+        updated.disabled
+          ? `Disabled "${updated.adminId}". Active sessions for this ID are now locked out.`
+          : `Re-enabled "${updated.adminId}".`
       );
     } catch (err) {
-      onFeedback(err instanceof Error ? err.message : 'Unable to update admin status.', true);
+      onFeedback(extractFriendlyFirebaseError(err), true);
     }
   };
 
   const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
     setDeleting(true);
     try {
-      await portalFetch(`/api/superadmin/admins/${encodeURIComponent(deleteTarget.id)}`, {
-        method: 'DELETE',
+      await deleteAdminAccountInFirestore({
+        uid: deleteTarget.uid,
+        adminId: deleteTarget.adminId,
       });
       setAccounts((prev) => prev.filter((a) => a.id !== deleteTarget.id));
-      onFeedback(`Deleted Admin account "${deleteTarget.adminId}".`);
+      onFeedback(`Deleted Admin account "${deleteTarget.adminId}" permanently from Firestore.`);
       setDeleteTarget(null);
     } catch (err) {
-      onFeedback(err instanceof Error ? err.message : 'Unable to delete admin account.', true);
+      onFeedback(extractFriendlyFirebaseError(err), true);
     } finally {
       setDeleting(false);
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-[#6B7280] flex items-center justify-center gap-2">
+        <RefreshCw className="w-4 h-4 animate-spin text-[#14213D]" aria-hidden="true" />
+        <span>Checking Firebase Superadmin identity...</span>
+      </div>
+    );
+  }
+
+  if (!isSuperAdmin) {
+    const canBootstrapClaim =
+      Boolean(user?.emailVerified) &&
+      !initialSetupLocked &&
+      (setupKeyRequired || user?.email?.toLowerCase() === BOOTSTRAP_SUPER_ADMIN_EMAIL);
+
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 max-w-2xl space-y-5">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#14213D] text-[#D4A017] flex items-center justify-center shrink-0">
+            <Database className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div>
+            <h2 className="font-heading text-lg font-bold text-[#14213D]">
+              Verify Firebase Superadmin Identity for Permanent Storage
+            </h2>
+            <p className="mt-1 text-xs text-[#4B5563] leading-relaxed">
+              Admin accounts and module permissions are stored permanently in Firestore (not temporary
+              server memory). Link your verified Google Superadmin account once to authorize direct
+              Firestore reads and writes.
+            </p>
+          </div>
+        </div>
+
+        {authError && (
+          <div
+            role="alert"
+            className="text-xs text-[#D71920] bg-red-50 border border-red-200 p-3 rounded-lg flex items-start gap-2"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{authError}</span>
+          </div>
+        )}
+
+        {!user ? (
+          <div className="space-y-3 pt-1">
+            <p className="text-xs text-[#6B7280]">
+              Authorized bootstrap email:{' '}
+              <span className="font-mono font-semibold text-[#14213D]">
+                {BOOTSTRAP_SUPER_ADMIN_EMAIL}
+              </span>
+            </p>
+            <button
+              type="button"
+              disabled={linkingGoogle}
+              onClick={() => void handleLinkSuperadminGoogle()}
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#D71920] hover:bg-[#B51218] text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
+            >
+              <Shield className="w-4 h-4" aria-hidden="true" />
+              <span>{linkingGoogle ? 'Signing In...' : 'Verify with Google (Superadmin)'}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="bg-[#F3F5F7] border border-slate-200 rounded-xl p-4 space-y-3">
+            <p className="text-xs text-[#14213D]">
+              Signed into Firebase as <strong className="font-mono">{user.email}</strong> (Role:{' '}
+              <span className="font-mono">{role || 'volunteer'}</span>).
+            </p>
+            {canBootstrapClaim ? (
+              <div className="space-y-3 pt-2 border-t border-slate-200">
+                <p className="text-xs text-[#4B5563]">
+                  Initial Firebase Superadmin setup is unlocked. Activate your permanent Superadmin role
+                  record in Firestore below.
+                </p>
+                {setupKeyRequired && (
+                  <div>
+                    <label htmlFor="admin-mgmt-bootstrap-key" className="block text-xs font-semibold text-[#14213D] mb-1">
+                      Initial Setup Passcode (ADMIN_BOOTSTRAP_KEY)
+                    </label>
+                    <input
+                      id="admin-mgmt-bootstrap-key"
+                      type="password"
+                      value={bootstrapKey}
+                      onChange={(e) => setBootstrapKey(e.target.value)}
+                      placeholder="Enter ADMIN_BOOTSTRAP_KEY"
+                      className="w-full max-w-sm px-3 py-2 text-xs bg-white border border-slate-300 rounded-md"
+                    />
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={claimingBootstrap}
+                    onClick={() => void handleActivateBootstrapSuperadmin()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#D71920] hover:bg-[#B51218] text-white text-xs font-semibold rounded-lg disabled:opacity-60 cursor-pointer"
+                  >
+                    <UserCheck className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {claimingBootstrap ? 'Activating...' : 'Activate Superadmin in Firestore'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void firebaseLogout()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-300 text-xs font-semibold text-[#14213D] rounded-lg cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Switch Account</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-[#D71920] font-medium">
+                  This Google account does not have the <span className="font-mono">super_admin</span>{' '}
+                  role in Firestore. Switch to <span className="font-mono">{BOOTSTRAP_SUPER_ADMIN_EMAIL}</span>{' '}
+                  or an assigned Superadmin Google account.
+                </p>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await firebaseLogout();
+                    await handleLinkSuperadminGoogle();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#14213D] text-white text-xs font-semibold rounded-lg cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Switch Google Account</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const enabledGlobalCount = ADMIN_PERMISSION_DEFINITIONS.filter(
     (d) => globalPermissions[d.key]
@@ -288,6 +468,34 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
 
   return (
     <div className="space-y-6">
+      {legacyAccounts.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-amber-950">
+              Legacy Temporary Admin IDs Found ({legacyAccounts.length})
+            </p>
+            <span className="text-[11px] text-amber-800">
+              Re-create below with a passcode to store permanently in Firestore
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {legacyAccounts.map((leg) => (
+              <button
+                key={leg.id}
+                type="button"
+                onClick={() => {
+                  setNewAdminId(leg.adminId);
+                  setNewDisplayName(leg.displayName);
+                }}
+                className="px-2.5 py-1 bg-white border border-amber-300 rounded text-xs font-mono font-semibold text-[#14213D] hover:bg-amber-100 cursor-pointer"
+              >
+                Pre-fill {leg.adminId} ({leg.displayName})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 1. Admin Account Provisioning */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -297,9 +505,9 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
               <span>Admin Account Provisioning</span>
             </h2>
             <p className="mt-1 text-xs text-[#6B7280] max-w-2xl">
-              Create and manage Admin accounts for /admin. Access to website sections and Admin
-              Workspace modules is controlled in real time below; Superadmin access and Admin
-              account provisioning remain strictly restricted to /superadmin.
+              Create and manage permanent Admin accounts for /admin stored in Firestore &amp; Firebase
+              Authentication. Verified as{' '}
+              <span className="font-mono font-semibold text-[#14213D]">{user?.email}</span>.
             </p>
           </div>
           <button
@@ -396,8 +604,8 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
             </h2>
             <p className="mt-1 text-xs text-[#6B7280] max-w-2xl">
               Enable or disable editing access for Admin accounts across website sections and CMS
-              modules. Disabled modules lock immediately in Admin Workspace and return HTTP 403 on
-              write requests. Superadmin always keeps full unrestricted access.
+              modules. Disabled modules lock immediately in Admin Workspace via live Firestore sync and
+              return HTTP 403 on write requests.
             </p>
           </div>
 
@@ -506,15 +714,15 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
             Admin Accounts ({accounts.length})
           </h3>
           <span className="text-xs text-[#6B7280]">
-            Passcodes are salted &amp; hashed with scrypt on the server
+            Stored permanently in Firestore · Auth via Firebase Authentication
           </span>
         </div>
 
         {loading ? (
-          <div className="p-8 text-center text-xs text-[#6B7280]">Loading admin accounts...</div>
+          <div className="p-8 text-center text-xs text-[#6B7280]">Loading admin accounts from Firestore...</div>
         ) : accounts.length === 0 ? (
           <div className="p-8 text-center text-xs text-[#6B7280]">
-            No Admin accounts created yet. Create an Admin ID above to grant /admin access.
+            No permanent Admin accounts in Firestore yet. Create an Admin ID above to grant /admin access.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -868,7 +1076,7 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
             <p className="text-xs text-[#4B5563] leading-relaxed">
               Permanently revoke access and delete Admin ID{' '}
               <strong className="font-mono text-[#14213D]">{deleteTarget.adminId}</strong> (
-              {deleteTarget.displayName})?
+              {deleteTarget.displayName}) from Firestore?
             </p>
             <div className="flex justify-end gap-2">
               <button

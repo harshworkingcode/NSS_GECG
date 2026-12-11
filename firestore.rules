@@ -56,6 +56,20 @@ service cloud.firestore {
         && request.auth.token.email == 'manoharshpatrakhurd02@gmail.com';
     }
 
+    function isValidAdminId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 40 && id.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isAssignedActiveAdminAccount() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin'
+        && (
+          !exists(/databases/$(database)/documents/adminAccounts/$(request.auth.uid))
+          || get(/databases/$(database)/documents/adminAccounts/$(request.auth.uid)).data.disabled != true
+        );
+    }
+
     function isSuperAdmin() {
       return isBootstrapSuperAdmin() || (
         isVerifiedUser() &&
@@ -65,23 +79,23 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isBootstrapSuperAdmin() || (
-        isVerifiedUser() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin']
-      );
+      return isSuperAdmin() || isAssignedActiveAdminAccount();
     }
 
     function isStaff() {
-      return isBootstrapSuperAdmin() || (
+      return isAdmin() || (
         isVerifiedUser() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['super_admin', 'admin', 'programme_officer']
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'programme_officer'
       );
     }
 
     function isOwner(uid) {
       return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isOwnerUid(uid) {
+      return isSignedIn() && request.auth.uid == uid;
     }
 
     // Entity Validation Helpers
@@ -107,6 +121,86 @@ service cloud.firestore {
         && data.role in ['super_admin', 'admin', 'programme_officer']
         && data.assignedBy is string && data.assignedBy.size() > 0 && data.assignedBy.size() <= 128
         && data.createdAt is timestamp;
+    }
+
+    function isValidAdminPermissionsMap(m) {
+      return m is map
+        && m.keys().hasAll([
+          'hero_banner', 'objectives', 'notices', 'activities_events', 'gallery',
+          'merchandise', 'volunteers_hours', 'certificates', 'support_contact', 'footer_navigation'
+        ])
+        && m.keys().hasOnly([
+          'hero_banner', 'objectives', 'notices', 'activities_events', 'gallery',
+          'merchandise', 'volunteers_hours', 'certificates', 'support_contact', 'footer_navigation'
+        ])
+        && m.hero_banner is bool
+        && m.objectives is bool
+        && m.notices is bool
+        && m.activities_events is bool
+        && m.gallery is bool
+        && m.merchandise is bool
+        && m.volunteers_hours is bool
+        && m.certificates is bool
+        && m.support_contact is bool
+        && m.footer_navigation is bool;
+    }
+
+    function isValidPermissionOverridesMap(m) {
+      return m is map
+        && m.keys().hasOnly([
+          'hero_banner', 'objectives', 'notices', 'activities_events', 'gallery',
+          'merchandise', 'volunteers_hours', 'certificates', 'support_contact', 'footer_navigation'
+        ])
+        && (!('hero_banner' in m) || m.hero_banner is bool)
+        && (!('objectives' in m) || m.objectives is bool)
+        && (!('notices' in m) || m.notices is bool)
+        && (!('activities_events' in m) || m.activities_events is bool)
+        && (!('gallery' in m) || m.gallery is bool)
+        && (!('merchandise' in m) || m.merchandise is bool)
+        && (!('volunteers_hours' in m) || m.volunteers_hours is bool)
+        && (!('certificates' in m) || m.certificates is bool)
+        && (!('support_contact' in m) || m.support_contact is bool)
+        && (!('footer_navigation' in m) || m.footer_navigation is bool);
+    }
+
+    function isValidAdminAccount(data) {
+      return data.keys().hasAll([
+          'uid', 'adminId', 'authEmail', 'displayName', 'disabled',
+          'permissionOverrides', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'adminId', 'authEmail', 'displayName', 'disabled',
+          'permissionOverrides', 'createdByUid', 'createdAt', 'updatedAt', 'lastLoginAt'
+        ])
+        && isValidId(data.uid)
+        && isValidAdminId(data.adminId)
+        && isValidEmail(data.authEmail)
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && data.disabled is bool
+        && isValidPermissionOverridesMap(data.permissionOverrides)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 40));
+    }
+
+    function isValidAdminDirectoryEntry(data) {
+      return data.keys().hasAll(['adminId', 'uid', 'authEmail', 'disabled', 'updatedAt'])
+        && data.keys().hasOnly(['adminId', 'uid', 'authEmail', 'disabled', 'updatedAt'])
+        && isValidAdminId(data.adminId)
+        && isValidId(data.uid)
+        && isValidEmail(data.authEmail)
+        && data.disabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGlobalPermissions(data) {
+      return data.keys().hasAll(['docKey', 'permissions', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['docKey', 'permissions', 'updatedByUid', 'updatedAt'])
+        && data.docKey == 'globalPermissions'
+        && isValidAdminPermissionsMap(data.permissions)
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
     }
 
     function isValidSystemSetupLock(data) {
@@ -781,7 +875,7 @@ service cloud.firestore {
     }
 
     match /admins/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow get: if isValidId(userId) && (isOwnerUid(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId)
         && isValidAdminRole(incoming())
@@ -804,6 +898,65 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
+    }
+
+    match /adminAccounts/{userId} {
+      allow get: if isValidId(userId)
+        && (
+          isSuperAdmin()
+          || (
+            isOwnerUid(userId)
+            && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          )
+        );
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(userId)
+        && isSuperAdmin()
+        && isValidAdminAccount(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidAdminAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && userId != request.auth.uid)
+          || (
+            isOwnerUid(userId)
+            && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+            && !existing().disabled
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
+    }
+
+    match /adminDirectory/{adminId} {
+      allow get: if isValidAdminId(adminId);
+      allow list: if isSuperAdmin();
+      allow create: if isValidAdminId(adminId)
+        && isSuperAdmin()
+        && isValidAdminDirectoryEntry(incoming())
+        && incoming().adminId == adminId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidAdminId(adminId)
+        && isSuperAdmin()
+        && isValidAdminDirectoryEntry(incoming())
+        && incoming().adminId == adminId
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidAdminId(adminId) && isSuperAdmin();
+    }
+
+    match /adminSettings/{docId} {
+      allow get: if docId == 'globalPermissions' && (isSuperAdmin() || isAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update: if docId == 'globalPermissions'
+        && isSuperAdmin()
+        && isValidAdminGlobalPermissions(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
 
     match /counters/{counterId} {

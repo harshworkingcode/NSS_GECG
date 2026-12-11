@@ -29,6 +29,49 @@
       },
       "required": ["uid", "email", "role", "assignedBy", "createdAt"]
     },
+    "AdminAccount": {
+      "title": "AdminAccount",
+      "description": "Durable Admin Portal account profile and granular module permission overrides (zero passcodes or hashes stored).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminId": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "authEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "disabled": { "type": "boolean" },
+        "permissionOverrides": { "type": "object" },
+        "createdByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "adminId", "authEmail", "displayName", "disabled", "permissionOverrides", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "AdminDirectoryEntry": {
+      "title": "AdminDirectoryEntry",
+      "description": "Exact-ID non-PII login routing index mapping uppercase Admin ID to Firebase Auth alias and UID.",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "disabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminId", "uid", "authEmail", "disabled", "updatedAt"]
+    },
+    "AdminGlobalPermissions": {
+      "title": "AdminGlobalPermissions",
+      "description": "Unit-wide default website section and CMS module edit toggles for Admin accounts.",
+      "type": "object",
+      "properties": {
+        "docKey": { "type": "string", "enum": ["globalPermissions"] },
+        "permissions": { "type": "object" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docKey", "permissions", "updatedByUid", "updatedAt"]
+    },
     "SequenceCounter": {
       "title": "SequenceCounter",
       "description": "Atomic sequence counter for Volunteer IDs and Certificate IDs.",
@@ -638,6 +681,9 @@
     "/system/{docId}": { "schema": { "$ref": "#/entities/SystemSetupLock" }, "description": "System initialization lock for one-time Super Admin provisioning." },
     "/users/{userId}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "User accounts and role references." },
     "/admins/{userId}": { "schema": { "$ref": "#/entities/AdminRole" }, "description": "Trusted administrator and programme officer registry." },
+    "/adminAccounts/{userId}": { "schema": { "$ref": "#/entities/AdminAccount" }, "description": "Permanent Admin Portal accounts and per-account permission overrides." },
+    "/adminDirectory/{adminId}": { "schema": { "$ref": "#/entities/AdminDirectoryEntry" }, "description": "Non-PII exact-ID Admin login lookup index." },
+    "/adminSettings/{docId}": { "schema": { "$ref": "#/entities/AdminGlobalPermissions" }, "description": "Global Admin portal module edit permission settings." },
     "/counters/{counterId}": { "schema": { "$ref": "#/entities/SequenceCounter" }, "description": "Atomic sequence counters for ID generation." },
     "/volunteers/{volunteerId}": { "schema": { "$ref": "#/entities/Volunteer" }, "description": "Approved NSS volunteers." },
     "/publicVolunteerHours/{volunteerId}": { "schema": { "$ref": "#/entities/PublicVolunteerHours" }, "description": "Non-PII public lookup ledger for My Hours keyed by Volunteer ID (get by exact ID only; zero PII)." },

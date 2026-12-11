@@ -11,6 +11,12 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { useAuth } from '../firebase/AuthContext';
+import {
+  extractFriendlyFirebaseError,
+  signInAdminWithDirectoryAndPassword,
+  verifyGoogleAdminMembership,
+} from '../firebase/adminRbacService';
 import {
   type ActivePortalRole,
   portalFetch,
@@ -42,6 +48,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
   onAuthenticated,
   onCancel,
 }) => {
+  const { signInWithGoogle } = useAuth();
   const [adminId, setAdminId] = useState('');
   const [email, setEmail] = useState('');
   const [secret, setSecret] = useState('');
@@ -97,6 +104,57 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
 
   const isSetupMode = mode === 'superadmin' && !checkingPolicy && !superadminPolicy.configured;
 
+  const completeAdminSessionExchange = async (params: {
+    firebaseIdToken: string;
+    adminId: string;
+  }) => {
+    const res = await portalFetch<{
+      authenticated: boolean;
+      role: 'admin';
+      subject: string;
+      displayName: string;
+      permissions?: AdminPermissionMap;
+      token: string;
+      expiresAt: string;
+    }>('/api/admin/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        firebaseIdToken: params.firebaseIdToken,
+        adminId: params.adminId,
+      }),
+    });
+    setInMemoryPortalToken(res.token, 'admin');
+    setSecret('');
+    onAuthenticated({
+      role: 'admin',
+      subject: res.subject,
+      displayName: res.displayName,
+      permissions: res.permissions,
+      expiresAt: res.expiresAt,
+    });
+  };
+
+  const handleGoogleAdminSignIn = async () => {
+    if (submitting) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const signedUser = await signInWithGoogle();
+      if (!signedUser) {
+        return;
+      }
+      const verified = await verifyGoogleAdminMembership(signedUser);
+      await completeAdminSessionExchange({
+        firebaseIdToken: verified.firebaseIdToken,
+        adminId: verified.adminId,
+      });
+    } catch (err) {
+      setError(extractFriendlyFirebaseError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
@@ -110,32 +168,16 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
       }
       setSubmitting(true);
       try {
-        const res = await portalFetch<{
-          authenticated: boolean;
-          role: 'admin';
-          subject: string;
-          displayName: string;
-          permissions?: AdminPermissionMap;
-          token: string;
-          expiresAt: string;
-        }>('/api/admin/login', {
-          method: 'POST',
-          body: JSON.stringify({
-            adminId: cleanedId,
-            passcode: secret,
-          }),
+        const result = await signInAdminWithDirectoryAndPassword({
+          adminId: cleanedId,
+          passcode: secret,
         });
-        setInMemoryPortalToken(res.token, 'admin');
-        setSecret('');
-        onAuthenticated({
-          role: 'admin',
-          subject: res.subject,
-          displayName: res.displayName,
-          permissions: res.permissions,
-          expiresAt: res.expiresAt,
+        await completeAdminSessionExchange({
+          firebaseIdToken: result.firebaseIdToken,
+          adminId: result.adminId,
         });
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to sign in with Admin ID.');
+        setError(extractFriendlyFirebaseError(err));
       } finally {
         setSubmitting(false);
       }
@@ -437,6 +479,27 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
                   )}
                 </button>
               </div>
+
+              {mode === 'admin' && (
+                <div className="pt-2 space-y-2.5">
+                  <div className="relative py-1">
+                    <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                      <div className="w-full border-t border-slate-200" />
+                    </div>
+                    <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
+                      <span className="bg-white px-2 text-[#6B7280]">Or Assigned Google Account</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleGoogleAdminSignIn()}
+                    className="w-full py-2.5 px-4 bg-[#14213D] hover:bg-[#1E3158] text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-60 cursor-pointer"
+                  >
+                    Sign in with Google
+                  </button>
+                </div>
+              )}
             </form>
           )}
         </div>

@@ -52,7 +52,7 @@ interface AuthContextValue {
   isStaff: boolean;
   isAdmin: boolean;
   isSuperAdmin: boolean;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: () => Promise<User | null>;
   signInWithEmail: (email: string, password: string) => Promise<User>;
   registerWithEmail: (email: string, password: string, displayName: string) => Promise<User>;
   sendPasswordReset: (email: string) => Promise<void>;
@@ -149,7 +149,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSessionNotice(null);
 
       if (!firebaseUser.emailVerified) {
-        // Keep session locked with zero privileges until email verification succeeds
+        // Synthetic Admin ID accounts (@admins.nssgecgodda.internal) do not have verified public inboxes;
+        // check trusted Superadmin-assigned `admins/{uid}` + active `adminAccounts/{uid}` records.
+        try {
+          const adminSnap = await getDoc(doc(db, 'admins', firebaseUser.uid));
+          if (adminSnap.exists() && adminSnap.data().role === 'admin') {
+            const accountSnap = await getDoc(doc(db, 'adminAccounts', firebaseUser.uid));
+            if (accountSnap.exists() && accountSnap.data().disabled !== true) {
+              setRole('admin');
+              setCustomClaimsRole(null);
+              return;
+            }
+          }
+        } catch {
+          // Denied or unprivileged unverified user falls through to locked zero-privilege state
+        }
         setRole(null);
         setCustomClaimsRole(null);
         return;
@@ -273,13 +287,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [user, logout]);
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (): Promise<User | null> => {
     setAuthError(null);
     setSessionNotice(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
+      return cred.user;
     } catch (err) {
       setAuthError(mapFirebaseAuthError(err));
+      return null;
     }
   };
 
@@ -417,9 +433,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const emailVerified = Boolean(user?.emailVerified);
   const isSuperAdmin = emailVerified && role === 'super_admin';
-  const isAdmin = emailVerified && (role === 'super_admin' || role === 'admin');
+  const isAdmin =
+    role === 'admin' || (emailVerified && role === 'super_admin');
   const isStaff =
-    emailVerified && (role === 'super_admin' || role === 'admin' || role === 'programme_officer');
+    role === 'admin' ||
+    (emailVerified && (role === 'super_admin' || role === 'programme_officer'));
 
   return (
     <AuthContext.Provider
