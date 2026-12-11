@@ -5,8 +5,6 @@ import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { gzipSync } from 'zlib';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 import {
   evaluateSpamSubmission,
   RATE_LIMIT_POLICIES,
@@ -112,19 +110,37 @@ const VALID_ACTIONS = new Set<RateLimitAction>([
 const limiter = new SlidingWindowRateLimiter();
 
 function loadFirebaseAppletConfig(): { projectId: string; databaseId: string } {
-  try {
-    const configPath = path.resolve(APP_ROOT, 'firebase-applet-config.json');
-    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
-      projectId?: string;
-      firestoreDatabaseId?: string;
-    };
-    return {
-      projectId: raw.projectId || '',
-      databaseId: raw.firestoreDatabaseId || '(default)',
-    };
-  } catch {
-    return { projectId: '', databaseId: '(default)' };
+  const envProjectId = String(
+    process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || ''
+  ).trim();
+  const envDatabaseId = String(
+    process.env.FIREBASE_DATABASE_ID || process.env.VITE_FIREBASE_DATABASE_ID || ''
+  ).trim();
+  const candidates = [
+    path.resolve(APP_ROOT, 'firebase-applet-config.json'),
+    path.resolve(__dirname, 'firebase-applet-config.json'),
+    path.resolve(__dirname, '..', 'firebase-applet-config.json'),
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+  ];
+  for (const configPath of candidates) {
+    try {
+      if (!fs.existsSync(configPath)) continue;
+      const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as {
+        projectId?: string;
+        firestoreDatabaseId?: string;
+      };
+      return {
+        projectId: raw.projectId || envProjectId,
+        databaseId: raw.firestoreDatabaseId || envDatabaseId || '(default)',
+      };
+    } catch {
+      // Try next candidate
+    }
   }
+  return {
+    projectId: envProjectId,
+    databaseId: envDatabaseId || '(default)',
+  };
 }
 
 const { projectId: FIREBASE_PROJECT_ID, databaseId: FIREBASE_DATABASE_ID } = loadFirebaseAppletConfig();
@@ -401,14 +417,135 @@ async function fetchPublicEventBounds(
   }
 }
 
-function getAdminAuth() {
+interface VerifiedFirebaseIdToken {
+  uid: string;
+  sub: string;
+  email?: string;
+  email_verified?: boolean;
+  role?: string;
+  [key: string]: unknown;
+}
+
+const FIREBASE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+let cachedGoogleCerts: { certs: Record<string, string>; expiresAtMs: number } | null = null;
+
+async function fetchGoogleSecureTokenCerts(): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (cachedGoogleCerts && now < cachedGoogleCerts.expiresAtMs) {
+    return cachedGoogleCerts.certs;
+  }
+  const resp = await fetch(FIREBASE_CERTS_URL);
+  if (!resp.ok) {
+    throw new Error(`Unable to fetch Firebase public verification keys (${resp.status}).`);
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = String(resp.headers.get('cache-control') || '');
+  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
+  const maxAgeSec = maxAgeMatch ? Math.max(60, Math.min(86400, Number(maxAgeMatch[1]))) : 3600;
+  cachedGoogleCerts = {
+    certs,
+    expiresAtMs: now + maxAgeSec * 1000,
+  };
+  return certs;
+}
+
+async function verifyFirebaseIdTokenWithPublicCerts(
+  idToken: string,
+  projectId: string
+): Promise<VerifiedFirebaseIdToken> {
+  const parts = String(idToken || '').split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    throw new Error('Malformed Firebase ID token.');
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as {
+    alg?: string;
+    kid?: string;
+  };
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    throw new Error('Unsupported Firebase ID token header.');
+  }
+  const certs = await fetchGoogleSecureTokenCerts();
+  const certPem = certs[header.kid];
+  if (!certPem) {
+    throw new Error('Unknown Firebase signing key identifier.');
+  }
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  const signatureValid = verifier.verify(certPem, Buffer.from(sigB64, 'base64url'));
+  if (!signatureValid) {
+    throw new Error('Invalid Firebase ID token signature.');
+  }
+  const payload = JSON.parse(
+    Buffer.from(payloadB64, 'base64url').toString('utf8')
+  ) as Record<string, unknown>;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const exp = Number(payload.exp);
+  const iat = Number(payload.iat);
+  const authTime = payload.auth_time !== undefined ? Number(payload.auth_time) : iat;
+  if (!Number.isFinite(exp) || exp <= nowSec) {
+    throw new Error('Firebase ID token expired.');
+  }
+  if (!Number.isFinite(iat) || iat > nowSec + 300) {
+    throw new Error('Firebase ID token issued in the future.');
+  }
+  if (Number.isFinite(authTime) && authTime > nowSec + 300) {
+    throw new Error('Firebase ID token auth_time invalid.');
+  }
+  if (payload.aud !== projectId) {
+    throw new Error('Firebase ID token audience mismatch.');
+  }
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) {
+    throw new Error('Firebase ID token issuer mismatch.');
+  }
+  if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) {
+    throw new Error('Firebase ID token missing valid subject.');
+  }
+  return {
+    ...payload,
+    uid: payload.sub,
+    sub: payload.sub,
+    email: typeof payload.email === 'string' ? payload.email : undefined,
+    email_verified: Boolean(payload.email_verified),
+    role: typeof payload.role === 'string' ? payload.role : undefined,
+  };
+}
+
+async function verifyFirebaseIdToken(token: string): Promise<VerifiedFirebaseIdToken> {
   if (!FIREBASE_PROJECT_ID || FIREBASE_PROJECT_ID === 'remixed-project-id') {
     throw new Error('Firebase projectId is not configured.');
   }
-  const app = getApps().length
-    ? getApp()
-    : initializeApp({ projectId: FIREBASE_PROJECT_ID });
-  return getAuth(app);
+  try {
+    const [{ getApp, getApps, initializeApp }, { getAuth }] = await Promise.all([
+      import('firebase-admin/app'),
+      import('firebase-admin/auth'),
+    ]);
+    const app = getApps().length
+      ? getApp()
+      : initializeApp({ projectId: FIREBASE_PROJECT_ID });
+    const decoded = await getAuth(app).verifyIdToken(token);
+    return {
+      ...decoded,
+      uid: decoded.uid,
+      sub: decoded.sub,
+      email: decoded.email,
+      email_verified: decoded.email_verified,
+      role: typeof decoded.role === 'string' ? decoded.role : undefined,
+    };
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    const msg = err instanceof Error ? err.message : String(err);
+    const isEsmLoaderError =
+      code === 'ERR_REQUIRE_ESM' ||
+      msg.includes('ERR_REQUIRE_ESM') ||
+      msg.includes('require() of ES Module');
+    if (!isEsmLoaderError) {
+      throw err;
+    }
+    return verifyFirebaseIdTokenWithPublicCerts(token, FIREBASE_PROJECT_ID);
+  }
 }
 
 function timingSafeSecretEqual(candidate: string, expected: string): boolean {
@@ -1042,7 +1179,7 @@ export async function createServerApp(
     }
 
     try {
-      const decoded = await getAdminAuth().verifyIdToken(token);
+      const decoded = await verifyFirebaseIdToken(token);
       if (!decoded.email_verified || !decoded.email) {
         res.status(403).json({ error: 'Verified institutional email required.' });
         return;
@@ -1095,7 +1232,7 @@ export async function createServerApp(
       return;
     }
     try {
-      const decoded = await getAdminAuth().verifyIdToken(token);
+      const decoded = await verifyFirebaseIdToken(token);
       res.json({
         verified: true,
         uid: decoded.uid,
@@ -1129,7 +1266,7 @@ export async function createServerApp(
     }
 
     try {
-      const decoded = await getAdminAuth().verifyIdToken(token);
+      const decoded = await verifyFirebaseIdToken(token);
       if (!decoded.email_verified || !decoded.email) {
         res.status(403).json({
           authorized: false,
@@ -1191,7 +1328,7 @@ export async function createServerApp(
     }
 
     try {
-      const decoded = await getAdminAuth().verifyIdToken(token);
+      const decoded = await verifyFirebaseIdToken(token);
       if (!decoded.email_verified) {
         res.status(403).json({ valid: false, error: 'Verified institutional account required.' });
         return;
@@ -1502,15 +1639,21 @@ export async function createServerApp(
         return;
       }
 
-      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        res.status(400).json({ error: 'Invalid login payload.' });
+        return;
+      }
+
+      const body = req.body as {
         adminId?: unknown;
         passcode?: unknown;
       };
-      const adminId = normalizeAdminId(String(body.adminId || ''));
+      const rawAdminId = typeof body.adminId === 'string' ? body.adminId : '';
+      const adminId = normalizeAdminId(rawAdminId);
       const passcode = typeof body.passcode === 'string' ? body.passcode : '';
 
-      if (!adminId || !isValidAdminId(adminId) || !passcode) {
-        res.status(401).json({ error: 'Invalid Admin ID or Admin Passcode.' });
+      if (!adminId || !isValidAdminId(adminId) || !passcode || passcode.length > 256) {
+        res.status(400).json({ error: 'Enter a valid Admin ID and Admin Passcode.' });
         return;
       }
 
@@ -1518,12 +1661,14 @@ export async function createServerApp(
         (a) => normalizeAdminId(a.adminId) === adminId
       );
       if (!account || account.disabled) {
+        console.warn('[auth] Admin login rejected: unknown or disabled account', { adminId });
         res.status(401).json({ error: 'Invalid Admin ID, account disabled, or wrong passcode.' });
         return;
       }
 
       const valid = verifySecretScrypt(passcode, account.passcodeSalt, account.passcodeHash);
       if (!valid) {
+        console.warn('[auth] Admin login rejected: invalid passcode', { adminId });
         res.status(401).json({ error: 'Invalid Admin ID or Admin Passcode.' });
         return;
       }
@@ -1552,9 +1697,8 @@ export async function createServerApp(
         expiresAt: issued.expiresAt,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err || 'Admin sign-in failed.');
-      console.error('Admin login error:', err);
-      res.status(500).json({ error: message });
+      console.error('[auth] Admin login internal error:', err instanceof Error ? err.message : String(err));
+      res.status(500).json({ error: 'Internal server error during Admin sign-in.' });
     }
   };
   app.post('/api/admin/login', handleAdminLogin);
@@ -1660,20 +1804,32 @@ export async function createServerApp(
         return;
       }
 
+      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+        res.status(400).json({ error: 'Invalid login payload.' });
+        return;
+      }
+
+      const body = req.body as {
+        email?: unknown;
+        password?: unknown;
+      };
+      const email = typeof body.email === 'string' ? normalizeEmail(body.email) : '';
+      const password = typeof body.password === 'string' ? body.password : '';
+
+      if (!email || !isValidEmail(email) || !password || password.length > 256) {
+        res.status(400).json({ error: 'Enter a valid Superadmin email address and password.' });
+        return;
+      }
+
       const policy = getActiveSuperadminPolicy();
       if (!policy.configured || !policy.email) {
+        console.warn('[auth] Superadmin login attempted while Superadmin credentials are not configured.');
         res.status(409).json({
           error: 'Superadmin account is not set up yet. Complete initial setup first.',
         });
         return;
       }
 
-      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
-        email?: unknown;
-        password?: unknown;
-      };
-      const email = typeof body.email === 'string' ? body.email : '';
-      const password = typeof body.password === 'string' ? body.password : '';
       const { envEmail, envPassword } = getSuperadminEnvCredentials();
 
       const ok = verifySuperadminCredentials({
@@ -1684,6 +1840,10 @@ export async function createServerApp(
         setupRecord: storeMgr.rbacConfig.superadminSetup,
       });
       if (!ok) {
+        console.warn('[auth] Superadmin login rejected: invalid credentials', {
+          source: policy.source,
+          emailMatched: timingSafeSecretEqual(email, policy.email),
+        });
         res.status(401).json({ error: 'Invalid Superadmin email or password.' });
         return;
       }
@@ -1705,9 +1865,11 @@ export async function createServerApp(
         source: policy.source,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err || 'Superadmin sign-in failed.');
-      console.error('Superadmin login error:', err);
-      res.status(500).json({ error: message });
+      console.error(
+        '[auth] Superadmin login internal error:',
+        err instanceof Error ? { name: err.name, message: err.message } : String(err)
+      );
+      res.status(500).json({ error: 'Internal server error during Superadmin sign-in.' });
     }
   };
   app.post('/api/superadmin/login', handleSuperadminLogin);

@@ -99,6 +99,7 @@ export const PortalLoginModal: React.FC<PortalLoginModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setError(null);
 
     if (mode === 'admin') {
