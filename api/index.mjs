@@ -1084,7 +1084,7 @@ function resolvePermissionKeyForSiteContentDoc(docKey) {
     case "storeSettings":
       return "merchandise";
     case "serviceHoursRules":
-      return "volunteers_hours";
+      return null;
     case "legal":
       return "footer_navigation";
     case "settings":
@@ -1246,9 +1246,6 @@ function resolveStatelessSigningSecret(params) {
 function normalizeAdminId(raw) {
   return String(raw || "").trim().toUpperCase();
 }
-function isValidAdminId(adminId) {
-  return /^[A-Z0-9_-]{3,40}$/.test(normalizeAdminId(adminId));
-}
 function normalizeEmail(raw) {
   return String(raw || "").trim().toLowerCase();
 }
@@ -1378,18 +1375,6 @@ function authorizeRoleAccess(verifiedRole, allowedRoles) {
   if (!allowedRoles.includes(verifiedRole)) return "forbidden";
   return "ok";
 }
-function toPublicAdminSummary(account) {
-  return {
-    id: account.id,
-    adminId: account.adminId,
-    displayName: account.displayName,
-    disabled: Boolean(account.disabled),
-    permissionOverrides: normalizeAdminPermissionOverrides(account.permissionOverrides),
-    createdAt: account.createdAt,
-    updatedAt: account.updatedAt,
-    lastLoginAt: account.lastLoginAt || null
-  };
-}
 function isSameOriginSafe(originHeader, hostHeader, forwardedHostHeader, appUrl) {
   if (!originHeader) return true;
   let parsedOriginHost = "";
@@ -1502,11 +1487,6 @@ function normalizeLoadedRbacConfig(raw, envSigningSecret, fallbackSigningSecret)
     config: {
       tokenSigningSecret: secret,
       superadminSetup: raw?.superadminSetup || null,
-      adminAccounts: Array.isArray(raw?.adminAccounts) ? raw.adminAccounts : [],
-      adminPermissions: normalizeAdminPermissionMap(
-        raw?.adminPermissions,
-        DEFAULT_ADMIN_PERMISSIONS
-      ),
       updatedAt: typeof raw?.updatedAt === "string" ? raw.updatedAt : (/* @__PURE__ */ new Date()).toISOString()
     }
   };
@@ -2310,30 +2290,14 @@ function extractPortalSession(req) {
       expiresAt: new Date(exp).toISOString()
     };
   }
-  if (role === "admin") {
-    if (verified.payload.adminId) {
-      return {
-        role: "admin",
-        subject: verified.payload.adminId,
-        displayName: verified.payload.displayName || verified.payload.adminId,
-        adminRecordId: sub,
-        tokenPermissions: verified.payload.permissions,
-        expiresAt: new Date(exp).toISOString()
-      };
-    }
-    const acc = storeMgr.rbacConfig.adminAccounts.find(
-      (a) => a.id === sub || normalizeAdminId(a.adminId) === normalizeAdminId(sub)
-    );
-    if (acc && !acc.disabled) {
-      return {
-        role: "admin",
-        subject: acc.adminId,
-        displayName: acc.displayName,
-        adminRecordId: acc.id,
-        expiresAt: new Date(exp).toISOString()
-      };
-    }
-    return null;
+  if (role === "admin" && verified.payload.adminId && sub) {
+    return {
+      role: "admin",
+      subject: verified.payload.adminId,
+      displayName: verified.payload.displayName || verified.payload.adminId,
+      adminRecordId: sub,
+      expiresAt: new Date(exp).toISOString()
+    };
   }
   return null;
 }
@@ -2367,23 +2331,26 @@ function requirePortalRoles(req, res, allowedRoles) {
 function requireSuperadmin(req, res) {
   return requirePortalRoles(req, res, ["superadmin"]);
 }
-function requireAdminOrSuperadmin(req, res) {
-  return requirePortalRoles(req, res, ["admin", "superadmin"]);
-}
+var DISABLED_ADMIN_PERMISSIONS = {
+  hero_banner: false,
+  objectives: false,
+  notices: false,
+  activities_events: false,
+  gallery: false,
+  merchandise: false,
+  volunteers_hours: false,
+  certificates: false,
+  support_contact: false,
+  footer_navigation: false
+};
 function resolveSessionEffectivePermissions(session) {
   if (session.role === "superadmin") {
     return { ...DEFAULT_ADMIN_PERMISSIONS };
   }
-  if (session.tokenPermissions) {
-    return normalizeAdminPermissionMap(session.tokenPermissions, DEFAULT_ADMIN_PERMISSIONS);
+  if (session.livePermissions) {
+    return normalizeAdminPermissionMap(session.livePermissions, DISABLED_ADMIN_PERMISSIONS);
   }
-  const acc = storeMgr.rbacConfig.adminAccounts.find(
-    (a) => session.adminRecordId && a.id === session.adminRecordId || normalizeAdminId(a.adminId) === normalizeAdminId(session.subject)
-  );
-  return resolveEffectiveAdminPermissions(
-    storeMgr.rbacConfig.adminPermissions,
-    acc?.permissionOverrides
-  );
+  return { ...DISABLED_ADMIN_PERMISSIONS };
 }
 function requireAdminSectionPermission(session, res, permissionKey) {
   if (session.role === "superadmin") return true;
@@ -2429,6 +2396,8 @@ async function fetchFirestoreDocWithToken(docPath, idToken) {
     fields: decodeFirestoreFields(docJson.fields)
   };
 }
+var LIVE_ADMIN_CACHE_TTL_MS = 1e4;
+var liveAdminAccessCache = /* @__PURE__ */ new Map();
 async function fetchFirestoreAdminAccessProfile(params) {
   const emptyFallback = {
     exists: false,
@@ -2450,7 +2419,7 @@ async function fetchFirestoreAdminAccessProfile(params) {
       role: "admin",
       adminId: "",
       displayName: "",
-      effectivePermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
+      effectivePermissions: { ...DISABLED_ADMIN_PERMISSIONS },
       error: "Invalid Admin ID or account does not have Administrator privileges."
     };
   }
@@ -2462,7 +2431,7 @@ async function fetchFirestoreAdminAccessProfile(params) {
       role: "admin",
       adminId: "",
       displayName: "",
-      effectivePermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
+      effectivePermissions: { ...DISABLED_ADMIN_PERMISSIONS },
       error: "Administrator privileges are not assigned to this account."
     };
   }
@@ -2473,7 +2442,7 @@ async function fetchFirestoreAdminAccessProfile(params) {
       role: "admin",
       adminId: "",
       displayName: "",
-      effectivePermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
+      effectivePermissions: { ...DISABLED_ADMIN_PERMISSIONS },
       error: "Admin profile not found in Firestore. Contact Superadmin."
     };
   }
@@ -2484,7 +2453,7 @@ async function fetchFirestoreAdminAccessProfile(params) {
       role: role === "super_admin" ? "super_admin" : "admin",
       adminId: String(adminAccountDoc.fields.adminId || ""),
       displayName: String(adminAccountDoc.fields.displayName || ""),
-      effectivePermissions: { ...DEFAULT_ADMIN_PERMISSIONS },
+      effectivePermissions: { ...DISABLED_ADMIN_PERMISSIONS },
       error: "Invalid Admin ID, account disabled, or wrong passcode."
     };
   }
@@ -2551,6 +2520,122 @@ function normalizeVercelRewritePath(req) {
 }
 async function createServerApp(options = {}) {
   const includeFrontend = options.includeFrontend ?? true;
+  const verifyIdTokenFn = options.verifyFirebaseIdTokenFn ?? verifyFirebaseIdToken;
+  const fetchAdminProfileFn = options.fetchFirestoreAdminProfileFn ?? fetchFirestoreAdminAccessProfile;
+  const resolveLiveAdminAccess = async (req, res, session, opts) => {
+    if (session.role === "superadmin") {
+      return { ok: true, session };
+    }
+    const rawFirebaseToken = req.headers["x-firebase-id-token"];
+    const firebaseIdToken = typeof rawFirebaseToken === "string" ? rawFirebaseToken.trim() : "";
+    if (firebaseIdToken.length < 20) {
+      clearPortalSessionCookie(req, res);
+      return {
+        ok: false,
+        status: 401,
+        error: "Live Firebase authentication token required. Please sign in again."
+      };
+    }
+    let decoded;
+    try {
+      decoded = await verifyIdTokenFn(firebaseIdToken);
+    } catch {
+      clearPortalSessionCookie(req, res);
+      return {
+        ok: false,
+        status: 401,
+        error: "Invalid or expired Firebase sign-in session. Please sign in again."
+      };
+    }
+    if (!session.adminRecordId || decoded.uid !== session.adminRecordId) {
+      clearPortalSessionCookie(req, res);
+      return {
+        ok: false,
+        status: 401,
+        error: "Firebase session identity mismatch. Please sign in again."
+      };
+    }
+    const canUseCache = !opts?.bypassCache && req.method === "GET";
+    if (canUseCache) {
+      const cached = liveAdminAccessCache.get(decoded.uid);
+      if (cached && cached.expiresAtMs > Date.now()) {
+        return {
+          ok: true,
+          session: {
+            ...session,
+            subject: cached.profile.adminId || session.subject,
+            displayName: cached.profile.displayName || session.displayName,
+            livePermissions: cached.profile.effectivePermissions
+          }
+        };
+      }
+    }
+    try {
+      const profile = await fetchAdminProfileFn({
+        uid: decoded.uid,
+        email: decoded.email,
+        idToken: firebaseIdToken,
+        requestedAdminId: session.subject
+      });
+      if (!profile.authorized) {
+        liveAdminAccessCache.delete(decoded.uid);
+        clearPortalSessionCookie(req, res);
+        return {
+          ok: false,
+          status: 403,
+          error: profile.error || "Admin account is disabled or revoked."
+        };
+      }
+      liveAdminAccessCache.set(decoded.uid, {
+        expiresAtMs: Date.now() + LIVE_ADMIN_CACHE_TTL_MS,
+        profile
+      });
+      return {
+        ok: true,
+        session: {
+          ...session,
+          subject: profile.adminId || session.subject,
+          displayName: profile.displayName || session.displayName,
+          livePermissions: profile.effectivePermissions
+        }
+      };
+    } catch (err) {
+      liveAdminAccessCache.delete(decoded.uid);
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("(403)")) {
+        clearPortalSessionCookie(req, res);
+        return {
+          ok: false,
+          status: 403,
+          error: "Admin access denied or revoked in Firestore."
+        };
+      }
+      if (msg.includes("(401)")) {
+        clearPortalSessionCookie(req, res);
+        return {
+          ok: false,
+          status: 401,
+          error: "Firebase authentication token rejected by Firestore."
+        };
+      }
+      return {
+        ok: false,
+        status: 503,
+        error: "Unable to verify live Admin status with Firestore right now. Try again."
+      };
+    }
+  };
+  const requireAdminOrSuperadminAsync = async (req, res, opts) => {
+    const baseSession = requirePortalRoles(req, res, ["admin", "superadmin"]);
+    if (!baseSession) return null;
+    if (baseSession.role === "superadmin") return baseSession;
+    const live = await resolveLiveAdminAccess(req, res, baseSession, opts);
+    if (!live.ok) {
+      res.status(live.status).json({ error: live.error });
+      return null;
+    }
+    return live.session;
+  };
   const app = express();
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
@@ -2709,6 +2794,11 @@ async function createServerApp(options = {}) {
     res.setHeader("Cache-Control", "no-store");
     const portalSession = extractPortalSession(req);
     if (portalSession) {
+      const live = await resolveLiveAdminAccess(req, res, portalSession);
+      if (!live.ok) {
+        res.status(live.status).json({ error: live.error });
+        return;
+      }
       const summary = buildVisitorAnalyticsSummary(visitorAnalyticsState);
       res.json({
         totalVisits: summary.totalVisits,
@@ -2717,7 +2807,7 @@ async function createServerApp(options = {}) {
         todayUniqueVisitors: summary.todayUniqueVisitors,
         last7DaysVisits: summary.last7DaysVisits,
         lastVisitAt: summary.lastVisitAt,
-        role: portalSession.role === "superadmin" ? "super_admin" : "admin",
+        role: live.session.role === "superadmin" ? "super_admin" : "admin",
         dailySeries: summary.dailySeries,
         metricDefinitions: {
           totalVisits: "Total deduplicated homepage sessions across all time (30-minute cooldown per session cookie prevents page-refresh inflation).",
@@ -2733,7 +2823,7 @@ async function createServerApp(options = {}) {
       return;
     }
     try {
-      const decoded = await verifyFirebaseIdToken(token);
+      const decoded = await verifyIdTokenFn(token);
       if (!decoded.email_verified || !decoded.email) {
         res.status(403).json({ error: "Verified institutional email required." });
         return;
@@ -2742,6 +2832,17 @@ async function createServerApp(options = {}) {
       if (!staffRole) {
         res.status(403).json({ error: "Authorized unit administrator role required." });
         return;
+      }
+      if (staffRole === "admin") {
+        const profile = await fetchAdminProfileFn({
+          uid: decoded.uid,
+          email: decoded.email,
+          idToken: token
+        });
+        if (!profile.authorized) {
+          res.status(403).json({ error: profile.error || "Admin account disabled or revoked." });
+          return;
+        }
       }
       const summary = buildVisitorAnalyticsSummary(visitorAnalyticsState);
       const isAdminOrSuper = staffRole === "super_admin" || staffRole === "admin";
@@ -3060,12 +3161,28 @@ async function createServerApp(options = {}) {
     }
     res.json({ verified: true, orderId, paymentId, signature });
   });
-  app.get("/api/auth/session", (req, res) => {
+  app.get("/api/auth/session", async (req, res) => {
     try {
       res.setHeader("Cache-Control", "no-store");
       const session = extractPortalSession(req);
       if (!session) {
         res.json({ authenticated: false });
+        return;
+      }
+      if (session.role === "admin") {
+        const live = await resolveLiveAdminAccess(req, res, session, { bypassCache: true });
+        if (!live.ok) {
+          res.status(live.status === 503 ? 503 : 200).json({ authenticated: false, error: live.error });
+          return;
+        }
+        res.json({
+          authenticated: true,
+          role: live.session.role,
+          subject: live.session.subject,
+          displayName: live.session.displayName || live.session.subject,
+          permissions: resolveSessionEffectivePermissions(live.session),
+          expiresAt: live.session.expiresAt
+        });
         return;
       }
       res.json({
@@ -3128,13 +3245,14 @@ async function createServerApp(options = {}) {
         });
         return;
       }
-      const decoded = await verifyFirebaseIdToken(firebaseIdToken);
-      const profile = await fetchFirestoreAdminAccessProfile({
+      const decoded = await verifyIdTokenFn(firebaseIdToken);
+      const profile = await fetchAdminProfileFn({
         uid: decoded.uid,
         email: decoded.email,
         idToken: firebaseIdToken,
         requestedAdminId
       });
+      liveAdminAccessCache.delete(decoded.uid);
       if (!profile.authorized) {
         res.status(profile.disabled ? 403 : 401).json({
           error: profile.error || "Invalid Admin ID, account disabled, or wrong passcode."
@@ -3317,170 +3435,6 @@ async function createServerApp(options = {}) {
   };
   app.post("/api/superadmin/login", handleSuperadminLogin);
   app.post("/api/superadmin/auth/login", handleSuperadminLogin);
-  app.get("/api/superadmin/admins", (req, res) => {
-    if (!requireSuperadmin(req, res)) return;
-    res.json({
-      accounts: storeMgr.rbacConfig.adminAccounts.map(toPublicAdminSummary)
-    });
-  });
-  app.post("/api/superadmin/admins", async (req, res) => {
-    if (!requireSuperadmin(req, res)) return;
-    const body = req.body && typeof req.body === "object" ? req.body : {};
-    const adminId = normalizeAdminId(String(body.adminId || ""));
-    const displayName = String(body.displayName || "").trim().slice(0, 80);
-    const passcode = typeof body.passcode === "string" ? body.passcode : "";
-    if (!isValidAdminId(adminId)) {
-      res.status(400).json({
-        error: "Admin ID must be 3\u201340 characters using letters, numbers, hyphens, or underscores."
-      });
-      return;
-    }
-    if (displayName.length < 2) {
-      res.status(400).json({ error: "Display name must be at least 2 characters." });
-      return;
-    }
-    if (passcode.length < 6 || passcode.length > 128) {
-      res.status(400).json({ error: "Admin Passcode must be between 6 and 128 characters." });
-      return;
-    }
-    if (storeMgr.rbacConfig.adminAccounts.some(
-      (a) => normalizeAdminId(a.adminId) === adminId
-    )) {
-      res.status(409).json({ error: `Admin ID "${adminId}" already exists.` });
-      return;
-    }
-    const { salt, hash } = hashSecretScrypt(passcode);
-    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const record = {
-      id: `adm_${Date.now().toString(36)}_${crypto3.randomBytes(4).toString("hex")}`,
-      adminId,
-      displayName,
-      passcodeSalt: salt,
-      passcodeHash: hash,
-      disabled: false,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      lastLoginAt: null
-    };
-    storeMgr.rbacConfig.adminAccounts.unshift(record);
-    await storeMgr.persistRbac();
-    res.status(201).json({
-      account: toPublicAdminSummary(record)
-    });
-  });
-  app.put("/api/superadmin/admins/:id", async (req, res) => {
-    if (!requireSuperadmin(req, res)) return;
-    const id = String(req.params.id || "").trim();
-    const idx = storeMgr.rbacConfig.adminAccounts.findIndex((a) => a.id === id);
-    if (idx === -1) {
-      res.status(404).json({ error: "Admin account not found." });
-      return;
-    }
-    const existing = storeMgr.rbacConfig.adminAccounts[idx];
-    const body = req.body && typeof req.body === "object" ? req.body : {};
-    let nextAdminId = existing.adminId;
-    if (body.adminId !== void 0) {
-      const candidateId = normalizeAdminId(String(body.adminId || ""));
-      if (!isValidAdminId(candidateId)) {
-        res.status(400).json({ error: "Invalid Admin ID format." });
-        return;
-      }
-      if (storeMgr.rbacConfig.adminAccounts.some(
-        (a) => a.id !== id && normalizeAdminId(a.adminId) === candidateId
-      )) {
-        res.status(409).json({ error: `Admin ID "${candidateId}" already exists.` });
-        return;
-      }
-      nextAdminId = candidateId;
-    }
-    let nextDisplayName = existing.displayName;
-    if (body.displayName !== void 0) {
-      const candidateName = String(body.displayName || "").trim().slice(0, 80);
-      if (candidateName.length < 2) {
-        res.status(400).json({ error: "Display name must be at least 2 characters." });
-        return;
-      }
-      nextDisplayName = candidateName;
-    }
-    let nextSalt = existing.passcodeSalt;
-    let nextHash = existing.passcodeHash;
-    if (typeof body.passcode === "string" && body.passcode.length > 0) {
-      if (body.passcode.length < 6 || body.passcode.length > 128) {
-        res.status(400).json({ error: "Admin Passcode must be between 6 and 128 characters." });
-        return;
-      }
-      const hashed = hashSecretScrypt(body.passcode);
-      nextSalt = hashed.salt;
-      nextHash = hashed.hash;
-    }
-    const nextDisabled = typeof body.disabled === "boolean" ? body.disabled : existing.disabled;
-    const nextOverrides = body.permissionOverrides !== void 0 ? normalizeAdminPermissionOverrides(body.permissionOverrides) : existing.permissionOverrides;
-    const updated = {
-      ...existing,
-      adminId: nextAdminId,
-      displayName: nextDisplayName,
-      passcodeSalt: nextSalt,
-      passcodeHash: nextHash,
-      disabled: nextDisabled,
-      permissionOverrides: nextOverrides,
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    storeMgr.rbacConfig.adminAccounts[idx] = updated;
-    await storeMgr.persistRbac();
-    res.json({
-      account: toPublicAdminSummary(updated)
-    });
-  });
-  app.delete("/api/superadmin/admins/:id", async (req, res) => {
-    if (!requireSuperadmin(req, res)) return;
-    const id = String(req.params.id || "").trim();
-    const before = storeMgr.rbacConfig.adminAccounts.length;
-    storeMgr.rbacConfig.adminAccounts = storeMgr.rbacConfig.adminAccounts.filter(
-      (a) => a.id !== id
-    );
-    if (storeMgr.rbacConfig.adminAccounts.length === before) {
-      res.status(404).json({ error: "Admin account not found." });
-      return;
-    }
-    await storeMgr.persistRbac();
-    res.json({ deletedId: id });
-  });
-  app.get("/api/superadmin/permissions", (req, res) => {
-    if (!requireSuperadmin(req, res)) return;
-    res.json({
-      globalPermissions: normalizeAdminPermissionMap(
-        storeMgr.rbacConfig.adminPermissions,
-        DEFAULT_ADMIN_PERMISSIONS
-      ),
-      accounts: storeMgr.rbacConfig.adminAccounts.map(toPublicAdminSummary)
-    });
-  });
-  app.put("/api/superadmin/permissions", async (req, res) => {
-    if (!requireSuperadmin(req, res)) return;
-    const body = req.body && typeof req.body === "object" ? req.body : {};
-    if (body.globalPermissions && typeof body.globalPermissions === "object") {
-      storeMgr.rbacConfig.adminPermissions = normalizeAdminPermissionMap(
-        body.globalPermissions,
-        storeMgr.rbacConfig.adminPermissions
-      );
-    }
-    if (body.accountOverrides && typeof body.accountOverrides === "object") {
-      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      storeMgr.rbacConfig.adminAccounts = storeMgr.rbacConfig.adminAccounts.map((acc) => {
-        if (!(acc.id in body.accountOverrides)) return acc;
-        return {
-          ...acc,
-          permissionOverrides: normalizeAdminPermissionOverrides(body.accountOverrides[acc.id]),
-          updatedAt: nowIso
-        };
-      });
-    }
-    await storeMgr.persistRbac();
-    res.json({
-      globalPermissions: storeMgr.rbacConfig.adminPermissions,
-      accounts: storeMgr.rbacConfig.adminAccounts.map(toPublicAdminSummary)
-    });
-  });
   app.get("/api/superadmin/cms/overview", (req, res) => {
     const session = requireSuperadmin(req, res);
     if (!session) return;
@@ -3613,65 +3567,52 @@ async function createServerApp(options = {}) {
     res.json({ url });
   });
   app.get("/api/admin/permissions", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session) return;
-    const rawFirebaseToken = req.headers["x-firebase-id-token"];
-    const firebaseIdToken = typeof rawFirebaseToken === "string" ? rawFirebaseToken.trim() : "";
-    if (session.role === "admin" && firebaseIdToken.length > 20) {
-      try {
-        const decoded = await verifyFirebaseIdToken(firebaseIdToken);
-        if (!session.adminRecordId || decoded.uid === session.adminRecordId) {
-          const profile = await fetchFirestoreAdminAccessProfile({
-            uid: decoded.uid,
-            email: decoded.email,
-            idToken: firebaseIdToken,
-            requestedAdminId: session.subject
-          });
-          if (!profile.authorized) {
-            clearPortalSessionCookie(req, res);
-            res.status(403).json({
-              error: profile.error || "Admin account disabled or revoked."
-            });
-            return;
-          }
-          const issued = issuePortalToken({
-            role: "admin",
-            subject: decoded.uid,
-            signingSecret: getPortalTokenSigningSecret(),
-            adminId: profile.adminId,
-            displayName: profile.displayName,
-            permissions: profile.effectivePermissions
-          });
-          setPortalSessionCookie(req, res, issued.token);
-          res.json({
-            role: "admin",
-            permissions: profile.effectivePermissions,
-            refreshedToken: issued.token
-          });
-          return;
-        }
-      } catch {
-      }
+    const effectivePerms = resolveSessionEffectivePermissions(session);
+    if (session.role === "admin" && session.adminRecordId) {
+      const issued = issuePortalToken({
+        role: "admin",
+        subject: session.adminRecordId,
+        signingSecret: getPortalTokenSigningSecret(),
+        adminId: session.subject,
+        displayName: session.displayName,
+        permissions: effectivePerms
+      });
+      setPortalSessionCookie(req, res, issued.token);
+      res.json({
+        role: "admin",
+        permissions: effectivePerms,
+        refreshedToken: issued.token
+      });
+      return;
     }
     res.json({
       role: session.role,
-      permissions: resolveSessionEffectivePermissions(session)
+      permissions: effectivePerms
     });
   });
-  app.get("/api/admin/cms/overview", (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+  app.get("/api/admin/cms/overview", async (req, res) => {
+    const session = await requireAdminOrSuperadminAsync(req, res);
     if (!session) return;
+    const perms = resolveSessionEffectivePermissions(session);
+    const scopedCollections = session.role === "superadmin" ? storeMgr.cmsStore.collections : Object.fromEntries(
+      Object.entries(storeMgr.cmsStore.collections).map(([col, items]) => {
+        const permKey = resolvePermissionKeyForCollection(col);
+        return [col, permKey && perms[permKey] ? items : []];
+      })
+    );
     res.json({
       siteContent: storeMgr.cmsStore.siteContent,
-      collections: storeMgr.cmsStore.collections,
+      collections: scopedCollections,
       deletedIds: storeMgr.cmsStore.deletedIds,
-      permissions: resolveSessionEffectivePermissions(session),
+      permissions: perms,
       analytics: buildVisitorAnalyticsSummary(visitorAnalyticsState),
       updatedAt: storeMgr.cmsStore.updatedAt
     });
   });
   app.put("/api/admin/cms/site-content/:docKey", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session) return;
     const docKey = String(req.params.docKey || "").trim();
     if (!ALLOWED_SITE_CONTENT_KEYS.has(docKey)) {
@@ -3730,7 +3671,7 @@ async function createServerApp(options = {}) {
     res.json({ docKey, data: nextDataToStore, updatedAt: storeMgr.cmsStore.updatedAt });
   });
   app.post("/api/admin/cms/:collection", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session) return;
     const collectionName = String(req.params.collection || "").trim();
     if (collectionName === "admins") {
@@ -3754,7 +3695,7 @@ async function createServerApp(options = {}) {
     res.json({ item, items: storeMgr.cmsStore.collections[collectionName] });
   });
   app.put("/api/admin/cms/:collection/:id", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session) return;
     const collectionName = String(req.params.collection || "").trim();
     const id = String(req.params.id || "").trim();
@@ -3778,7 +3719,7 @@ async function createServerApp(options = {}) {
     res.json({ item, items: storeMgr.cmsStore.collections[collectionName] });
   });
   app.delete("/api/admin/cms/:collection/:id", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session) return;
     const collectionName = String(req.params.collection || "").trim();
     const id = String(req.params.id || "").trim();
@@ -3801,7 +3742,7 @@ async function createServerApp(options = {}) {
     res.json({ deletedId: id, items: storeMgr.cmsStore.collections[collectionName] });
   });
   app.post("/api/admin/upload", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session) return;
     const body = req.body && typeof req.body === "object" ? req.body : {};
     if (session.role === "admin") {
@@ -3832,8 +3773,9 @@ async function createServerApp(options = {}) {
     const url = await storeMgr.saveUploadedFile(filename, buf);
     res.json({ url });
   });
-  app.get("/api/admin/gallery", (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+  app.get("/api/admin/gallery", async (req, res) => {
+    const session = await requireAdminOrSuperadminAsync(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, "gallery")) return;
     res.json({
       albums: storeMgr.cmsStore.collections.galleryAlbums || [],
       items: storeMgr.cmsStore.collections.galleryItems || [],
@@ -3842,7 +3784,7 @@ async function createServerApp(options = {}) {
     });
   });
   app.post("/api/admin/gallery/albums", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "gallery")) return;
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const album = storeMgr.upsertCollectionItem("galleryAlbums", null, body);
@@ -3850,7 +3792,7 @@ async function createServerApp(options = {}) {
     res.json({ album, albums: storeMgr.cmsStore.collections.galleryAlbums });
   });
   app.put("/api/admin/gallery/albums/:id", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "gallery")) return;
     const id = String(req.params.id || "").trim();
     const body = req.body && typeof req.body === "object" ? req.body : {};
@@ -3859,7 +3801,7 @@ async function createServerApp(options = {}) {
     res.json({ album, albums: storeMgr.cmsStore.collections.galleryAlbums });
   });
   app.delete("/api/admin/gallery/albums/:id", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "gallery")) return;
     const id = String(req.params.id || "").trim();
     storeMgr.deleteCollectionItem("galleryAlbums", id);
@@ -3867,7 +3809,7 @@ async function createServerApp(options = {}) {
     res.json({ deletedId: id, albums: storeMgr.cmsStore.collections.galleryAlbums });
   });
   app.post("/api/admin/gallery/items", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "gallery")) return;
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const item = storeMgr.upsertCollectionItem("galleryItems", null, body);
@@ -3875,15 +3817,16 @@ async function createServerApp(options = {}) {
     res.json({ item, items: storeMgr.cmsStore.collections.galleryItems });
   });
   app.delete("/api/admin/gallery/items/:id", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "gallery")) return;
     const id = String(req.params.id || "").trim();
     storeMgr.deleteCollectionItem("galleryItems", id);
     await storeMgr.persistCms();
     res.json({ deletedId: id, items: storeMgr.cmsStore.collections.galleryItems });
   });
-  app.get("/api/admin/activities", (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+  app.get("/api/admin/activities", async (req, res) => {
+    const session = await requireAdminOrSuperadminAsync(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, "activities_events")) return;
     res.json({
       activities: storeMgr.cmsStore.collections.activities || [],
       events: storeMgr.cmsStore.collections.events || [],
@@ -3892,7 +3835,7 @@ async function createServerApp(options = {}) {
     });
   });
   app.post("/api/admin/activities", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "activities_events")) return;
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const activity = storeMgr.upsertCollectionItem("activities", null, body);
@@ -3900,7 +3843,7 @@ async function createServerApp(options = {}) {
     res.json({ activity, activities: storeMgr.cmsStore.collections.activities });
   });
   app.put("/api/admin/activities/:id", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "activities_events")) return;
     const id = String(req.params.id || "").trim();
     const body = req.body && typeof req.body === "object" ? req.body : {};
@@ -3909,7 +3852,7 @@ async function createServerApp(options = {}) {
     res.json({ activity, activities: storeMgr.cmsStore.collections.activities });
   });
   app.delete("/api/admin/activities/:id", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "activities_events")) return;
     const id = String(req.params.id || "").trim();
     storeMgr.deleteCollectionItem("activities", id);
@@ -3917,7 +3860,7 @@ async function createServerApp(options = {}) {
     res.json({ deletedId: id, activities: storeMgr.cmsStore.collections.activities });
   });
   app.post("/api/admin/events", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "activities_events")) return;
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const event = storeMgr.upsertCollectionItem("events", null, body);
@@ -3925,7 +3868,7 @@ async function createServerApp(options = {}) {
     res.json({ event, events: storeMgr.cmsStore.collections.events });
   });
   app.put("/api/admin/events/:id", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "activities_events")) return;
     const id = String(req.params.id || "").trim();
     const body = req.body && typeof req.body === "object" ? req.body : {};
@@ -3934,15 +3877,16 @@ async function createServerApp(options = {}) {
     res.json({ event, events: storeMgr.cmsStore.collections.events });
   });
   app.delete("/api/admin/events/:id", async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "activities_events")) return;
     const id = String(req.params.id || "").trim();
     storeMgr.deleteCollectionItem("events", id);
     await storeMgr.persistCms();
     res.json({ deletedId: id, events: storeMgr.cmsStore.collections.events });
   });
-  const handleGetHours = (req, res) => {
-    if (!requireAdminOrSuperadmin(req, res)) return;
+  const handleGetHours = async (req, res) => {
+    const session = await requireAdminOrSuperadminAsync(req, res);
+    if (!session || !requireAdminSectionPermission(session, res, "volunteers_hours")) return;
     res.json({
       entries: coordinatorHoursStore.entries,
       volunteers: summarizeCoordinatorVolunteers(coordinatorHoursStore.entries),
@@ -3952,7 +3896,7 @@ async function createServerApp(options = {}) {
   app.get("/api/admin/hours", handleGetHours);
   app.get("/api/coordinator/hours", handleGetHours);
   const handleImportHours = async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "volunteers_hours")) return;
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const rawRows = Array.isArray(body.rows) ? body.rows : [];
@@ -4029,7 +3973,7 @@ async function createServerApp(options = {}) {
   app.post("/api/admin/hours/import", handleImportHours);
   app.post("/api/coordinator/hours/import", handleImportHours);
   const handleAddHoursEntry = async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "volunteers_hours")) return;
     const check = validateCoordinatorRowInput(
       req.body && typeof req.body === "object" ? req.body : {}
@@ -4057,7 +4001,7 @@ async function createServerApp(options = {}) {
   app.post("/api/admin/hours/entry", handleAddHoursEntry);
   app.post("/api/coordinator/hours/entry", handleAddHoursEntry);
   const handleUpdateHoursEntry = async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "volunteers_hours")) return;
     const entryId = String(req.params.id || "").trim();
     const idx = coordinatorHoursStore.entries.findIndex((e) => e.id === entryId);
@@ -4091,7 +4035,7 @@ async function createServerApp(options = {}) {
   app.put("/api/admin/hours/entry/:id", handleUpdateHoursEntry);
   app.put("/api/coordinator/hours/entry/:id", handleUpdateHoursEntry);
   const handleDeleteHoursEntry = async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "volunteers_hours")) return;
     const entryId = String(req.params.id || "").trim();
     const beforeLen = coordinatorHoursStore.entries.length;
@@ -4113,7 +4057,7 @@ async function createServerApp(options = {}) {
   app.delete("/api/admin/hours/entry/:id", handleDeleteHoursEntry);
   app.delete("/api/coordinator/hours/entry/:id", handleDeleteHoursEntry);
   const handleUpdateHoursVolunteer = async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "volunteers_hours")) return;
     const targetVid = normalizeVolunteerIdInput(req.params.volunteerId || "");
     if (!targetVid || !isValidVolunteerLookupId(targetVid)) {
@@ -4165,7 +4109,7 @@ async function createServerApp(options = {}) {
   app.put("/api/admin/hours/volunteer/:volunteerId", handleUpdateHoursVolunteer);
   app.put("/api/coordinator/hours/volunteer/:volunteerId", handleUpdateHoursVolunteer);
   const handleDeleteHoursVolunteer = async (req, res) => {
-    const session = requireAdminOrSuperadmin(req, res);
+    const session = await requireAdminOrSuperadminAsync(req, res, { bypassCache: true });
     if (!session || !requireAdminSectionPermission(session, res, "volunteers_hours")) return;
     const targetVid = normalizeVolunteerIdInput(req.params.volunteerId || "");
     if (!targetVid || !isValidVolunteerLookupId(targetVid)) {

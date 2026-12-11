@@ -1585,34 +1585,34 @@ export async function fetchAllAdminCollections(): Promise<{
       msgSnap,
       adminSnap,
     ] = await Promise.all([
-      getDocs(collection(db, 'volunteers')),
-      getDocs(collection(db, 'events')),
-      getDocs(collection(db, 'eventRegistrations')),
-      getDocs(collection(db, 'attendance')),
+      getDocs(collection(db, 'volunteers')).catch(() => null),
+      getDocs(collection(db, 'events')).catch(() => null),
+      getDocs(collection(db, 'eventRegistrations')).catch(() => null),
+      getDocs(collection(db, 'attendance')).catch(() => null),
       getDocs(query(collection(db, 'hourAuditLogs'), orderBy('createdAt', 'desc'), limit(300))).catch(() => null),
       fetchServiceHoursRules(),
-      getDocs(collection(db, 'activities')),
+      getDocs(collection(db, 'activities')).catch(() => null),
       getDocs(collection(db, 'latestUpdates')).catch(() => null),
-      getDocs(collection(db, 'galleryAlbums')),
-      getDocs(collection(db, 'galleryItems')),
-      getDocs(collection(db, 'notices')),
-      getDocs(collection(db, 'achievements')),
-      getDocs(collection(db, 'teamMembers')),
-      getDocs(collection(db, 'blogPosts')),
-      getDocs(collection(db, 'faqs')),
-      getDocs(collection(db, 'merchandiseProducts')),
-      getDocs(collection(db, 'merchandiseOrders')),
-      getDocs(collection(db, 'certificateTemplates')),
-      getDocs(collection(db, 'certificates')),
-      getDocs(collection(db, 'bloodDonors')),
-      getDocs(collection(db, 'contactMessages')),
-      getDocs(collection(db, 'admins')),
+      getDocs(collection(db, 'galleryAlbums')).catch(() => null),
+      getDocs(collection(db, 'galleryItems')).catch(() => null),
+      getDocs(collection(db, 'notices')).catch(() => null),
+      getDocs(collection(db, 'achievements')).catch(() => null),
+      getDocs(collection(db, 'teamMembers')).catch(() => null),
+      getDocs(collection(db, 'blogPosts')).catch(() => null),
+      getDocs(collection(db, 'faqs')).catch(() => null),
+      getDocs(collection(db, 'merchandiseProducts')).catch(() => null),
+      getDocs(collection(db, 'merchandiseOrders')).catch(() => null),
+      getDocs(collection(db, 'certificateTemplates')).catch(() => null),
+      getDocs(collection(db, 'certificates')).catch(() => null),
+      getDocs(collection(db, 'bloodDonors')).catch(() => null),
+      getDocs(collection(db, 'contactMessages')).catch(() => null),
+      getDocs(collection(db, 'admins')).catch(() => null),
     ]);
 
-    const volunteers = volSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VolunteerProfile, 'id'>) }));
-    const events = evtSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssEvent, 'id'>) }));
-    const attendance = attSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceRecord, 'id'>) }));
-    const activities = actSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssActivity, 'id'>) }));
+    const volunteers = volSnap ? volSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VolunteerProfile, 'id'>) })) : [];
+    const events = evtSnap ? evtSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssEvent, 'id'>) })) : [];
+    const attendance = attSnap ? attSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AttendanceRecord, 'id'>) })) : [];
+    const activities = actSnap ? actSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssActivity, 'id'>) })) : [];
 
     if (auth.currentUser?.uid) {
       void syncUnitStatisticsAggregate({
@@ -1628,7 +1628,7 @@ export async function fetchAllAdminCollections(): Promise<{
     return {
       volunteers,
       events,
-      registrations: regSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventRegistration, 'id'>) })),
+      registrations: regSnap ? regSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventRegistration, 'id'>) })) : [],
       attendance,
       hourAuditLogs: auditSnap
         ? auditSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<HourAuditLog, 'id'>) }))
@@ -1640,22 +1640,24 @@ export async function fetchAllAdminCollections(): Promise<{
             updatesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LatestUpdateItem, 'id'>) }))
           )
         : [],
-      albums: albSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryAlbum, 'id'>) })),
-      galleryItems: itemSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryItem, 'id'>) })),
-      notices: notSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssNotice, 'id'>) })),
-      achievements: achSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Achievement, 'id'>) })),
-      team: teamSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TeamMember, 'id'>) })),
-      blogPosts: blogSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BlogPost, 'id'>) })),
-      faqs: faqSnap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) }))
-        .sort((a, b) => a.displayOrder - b.displayOrder),
-      merchandiseProducts: prodSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MerchandiseProduct, 'id'>) })),
-      merchandiseOrders: ordSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MerchandiseOrder, 'id'>) })),
-      templates: tplSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CertificateTemplate, 'id'>) })),
-      certificates: certSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CertificateRecord, 'id'>) })),
-      bloodDonors: donorSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BloodDonorPledge, 'id'>) })),
-      messages: msgSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContactMessage, 'id'>) })),
-      admins: adminSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminRoleRecord, 'id'>) })),
+      albums: albSnap ? albSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryAlbum, 'id'>) })) : [],
+      galleryItems: itemSnap ? itemSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GalleryItem, 'id'>) })) : [],
+      notices: notSnap ? notSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NssNotice, 'id'>) })) : [],
+      achievements: achSnap ? achSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Achievement, 'id'>) })) : [],
+      team: teamSnap ? teamSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<TeamMember, 'id'>) })) : [],
+      blogPosts: blogSnap ? blogSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BlogPost, 'id'>) })) : [],
+      faqs: faqSnap
+        ? faqSnap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<FaqItem, 'id'>) }))
+            .sort((a, b) => a.displayOrder - b.displayOrder)
+        : [],
+      merchandiseProducts: prodSnap ? prodSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MerchandiseProduct, 'id'>) })) : [],
+      merchandiseOrders: ordSnap ? ordSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MerchandiseOrder, 'id'>) })) : [],
+      templates: tplSnap ? tplSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CertificateTemplate, 'id'>) })) : [],
+      certificates: certSnap ? certSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CertificateRecord, 'id'>) })) : [],
+      bloodDonors: donorSnap ? donorSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<BloodDonorPledge, 'id'>) })) : [],
+      messages: msgSnap ? msgSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContactMessage, 'id'>) })) : [],
+      admins: adminSnap ? adminSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminRoleRecord, 'id'>) })) : [],
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'admin_dashboard_collections');

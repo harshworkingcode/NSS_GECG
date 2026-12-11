@@ -189,7 +189,7 @@ export function resolvePermissionKeyForSiteContentDoc(
     case 'storeSettings':
       return 'merchandise';
     case 'serviceHoursRules':
-      return 'volunteers_hours';
+      return null;
     case 'legal':
       return 'footer_navigation';
     case 'settings':

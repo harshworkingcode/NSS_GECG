@@ -675,6 +675,20 @@
         "category", "title", "publishedDate", "priority", "pinned",
         "publishStatus", "createdAt", "updatedAt"
       ]
+    },
+    "RetiredAdminAuthRef": {
+      "title": "RetiredAdminAuthRef",
+      "description": "Superadmin-only audit ledger of revoked or reset Admin Auth UIDs/aliases awaiting manual Firebase Console Auth deletion on Starter Tier.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminId": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "authEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "reason": { "type": "string", "enum": ["deleted", "passcode_reset"] },
+        "retiredByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "retiredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "adminId", "authEmail", "reason", "retiredByUid", "retiredAt"]
     }
   },
   "firestore": {
@@ -684,6 +698,7 @@
     "/adminAccounts/{userId}": { "schema": { "$ref": "#/entities/AdminAccount" }, "description": "Permanent Admin Portal accounts and per-account permission overrides." },
     "/adminDirectory/{adminId}": { "schema": { "$ref": "#/entities/AdminDirectoryEntry" }, "description": "Non-PII exact-ID Admin login lookup index." },
     "/adminSettings/{docId}": { "schema": { "$ref": "#/entities/AdminGlobalPermissions" }, "description": "Global Admin portal module edit permission settings." },
+    "/retiredAdminAuthRefs/{uid}": { "schema": { "$ref": "#/entities/RetiredAdminAuthRef" }, "description": "Superadmin-only tracker of retired Admin Firebase Auth UIDs and aliases." },
     "/counters/{counterId}": { "schema": { "$ref": "#/entities/SequenceCounter" }, "description": "Atomic sequence counters for ID generation." },
     "/volunteers/{volunteerId}": { "schema": { "$ref": "#/entities/Volunteer" }, "description": "Approved NSS volunteers." },
     "/publicVolunteerHours/{volunteerId}": { "schema": { "$ref": "#/entities/PublicVolunteerHours" }, "description": "Non-PII public lookup ledger for My Hours keyed by Volunteer ID (get by exact ID only; zero PII)." },

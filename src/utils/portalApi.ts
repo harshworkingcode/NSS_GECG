@@ -2,9 +2,11 @@
 // Tokens are kept strictly in memory (plus server-issued HttpOnly cookie) and never stored in localStorage.
 
 export type ActivePortalRole = 'admin' | 'superadmin';
+export type FirebaseIdTokenProvider = () => Promise<string | null>;
 
 let inMemoryPortalToken: string | null = null;
 let inMemoryPortalRole: ActivePortalRole | null = null;
+let firebaseIdTokenProvider: FirebaseIdTokenProvider | null = null;
 
 export function setInMemoryPortalToken(
   token: string | null,
@@ -30,6 +32,42 @@ export function getInMemoryPortalRole(): ActivePortalRole | null {
   return inMemoryPortalRole;
 }
 
+export function setFirebaseIdTokenProvider(provider: FirebaseIdTokenProvider | null): void {
+  firebaseIdTokenProvider = provider;
+}
+
+export async function getFreshFirebaseIdToken(): Promise<string | null> {
+  if (!firebaseIdTokenProvider) return null;
+  try {
+    const token = await firebaseIdTokenProvider();
+    return token && token.trim() ? token.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function shouldAttachLiveFirebaseIdToken(url: string): boolean {
+  if (inMemoryPortalRole === 'superadmin') return false;
+  if (
+    url.startsWith('/api/admin/') &&
+    !url.startsWith('/api/admin/login') &&
+    !url.startsWith('/api/admin/auth/') &&
+    !url.startsWith('/api/admin/bootstrap-policy') &&
+    !url.startsWith('/api/admin/authorize-bootstrap') &&
+    !url.startsWith('/api/admin/verify-session')
+  ) {
+    return true;
+  }
+  if (
+    url.startsWith('/api/coordinator/hours') ||
+    url.startsWith('/api/analytics/admin-details') ||
+    url.startsWith('/api/auth/session')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function portalFetch<T = unknown>(
   url: string,
   options: RequestInit = {}
@@ -42,6 +80,12 @@ export async function portalFetch<T = unknown>(
   if (inMemoryPortalToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${inMemoryPortalToken}`);
   }
+  if (!headers.has('X-Firebase-ID-Token') && shouldAttachLiveFirebaseIdToken(url)) {
+    const liveIdToken = await getFreshFirebaseIdToken();
+    if (liveIdToken) {
+      headers.set('X-Firebase-ID-Token', liveIdToken);
+    }
+  }
 
   const resp = await fetch(url, {
     ...options,
@@ -52,7 +96,11 @@ export async function portalFetch<T = unknown>(
 
   const data = (await resp.json().catch(() => ({}))) as T & { error?: string };
   if (!resp.ok) {
-    throw new Error(data?.error || `Request failed (${resp.status})`);
+    const err = new Error(data?.error || `Request failed (${resp.status})`) as Error & {
+      status?: number;
+    };
+    err.status = resp.status;
+    throw err;
   }
   return data;
 }

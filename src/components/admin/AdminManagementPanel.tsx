@@ -41,8 +41,6 @@ import {
   type AdminPermissionMap,
   type AdminPermissionOverrides,
 } from '../../utils/adminPermissions';
-import { portalFetch } from '../../utils/portalApi';
-import type { PublicAdminAccountSummary } from '../../utils/rbacAuth';
 
 interface AdminManagementPanelProps {
   onFeedback: (msg: string, isError?: boolean) => void;
@@ -62,7 +60,6 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
   } = useAuth();
 
   const [accounts, setAccounts] = useState<FirestoreAdminAccountRecord[]>([]);
-  const [legacyAccounts, setLegacyAccounts] = useState<PublicAdminAccountSummary[]>([]);
   const [globalPermissions, setGlobalPermissions] = useState<AdminPermissionMap>({
     ...DEFAULT_ADMIN_PERMISSIONS,
   });
@@ -113,21 +110,12 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
     if (!isSuperAdmin) return;
     setLoading(true);
     try {
-      const [fsAccounts, fsGlobalPerms, legacyRes] = await Promise.all([
+      const [fsAccounts, fsGlobalPerms] = await Promise.all([
         listAdminAccountsFromFirestore(),
         getGlobalPermissionsFromFirestore(),
-        portalFetch<{ accounts?: PublicAdminAccountSummary[] }>('/api/superadmin/admins').catch(
-          () => ({ accounts: [] })
-        ),
       ]);
       setAccounts(fsAccounts);
       setGlobalPermissions(fsGlobalPerms);
-
-      const firestoreIds = new Set(fsAccounts.map((a) => a.adminId));
-      const pendingLegacy = (legacyRes.accounts || []).filter(
-        (leg) => !firestoreIds.has(String(leg.adminId || '').toUpperCase())
-      );
-      setLegacyAccounts(pendingLegacy);
     } catch (err) {
       onFeedback(extractFriendlyFirebaseError(err), true);
     } finally {
@@ -205,7 +193,6 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
         actorUid: user.uid,
       });
       setAccounts((prev) => [created, ...prev]);
-      setLegacyAccounts((prev) => prev.filter((l) => l.adminId !== created.adminId));
       setNewAdminId('');
       setNewDisplayName('');
       setNewPasscode('');
@@ -315,6 +302,8 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
       await deleteAdminAccountInFirestore({
         uid: deleteTarget.uid,
         adminId: deleteTarget.adminId,
+        authEmail: deleteTarget.authEmail,
+        actorUid: user?.uid,
       });
       setAccounts((prev) => prev.filter((a) => a.id !== deleteTarget.id));
       onFeedback(`Deleted Admin account "${deleteTarget.adminId}" permanently from Firestore.`);
@@ -468,34 +457,6 @@ export const AdminManagementPanel: React.FC<AdminManagementPanelProps> = ({ onFe
 
   return (
     <div className="space-y-6">
-      {legacyAccounts.length > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-bold text-amber-950">
-              Legacy Temporary Admin IDs Found ({legacyAccounts.length})
-            </p>
-            <span className="text-[11px] text-amber-800">
-              Re-create below with a passcode to store permanently in Firestore
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {legacyAccounts.map((leg) => (
-              <button
-                key={leg.id}
-                type="button"
-                onClick={() => {
-                  setNewAdminId(leg.adminId);
-                  setNewDisplayName(leg.displayName);
-                }}
-                className="px-2.5 py-1 bg-white border border-amber-300 rounded text-xs font-mono font-semibold text-[#14213D] hover:bg-amber-100 cursor-pointer"
-              >
-                Pre-fill {leg.adminId} ({leg.displayName})
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* 1. Admin Account Provisioning */}
       <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">

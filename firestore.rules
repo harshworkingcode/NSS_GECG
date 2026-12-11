@@ -70,12 +70,22 @@ service cloud.firestore {
         );
     }
 
+    function isActiveProgrammeOfficer() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'programme_officer'
+        && (
+          !exists(/databases/$(database)/documents/adminAccounts/$(request.auth.uid))
+          || get(/databases/$(database)/documents/adminAccounts/$(request.auth.uid)).data.disabled != true
+        );
+    }
+
     function isSuperAdmin() {
-      return isBootstrapSuperAdmin() || (
-        isVerifiedUser() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
-      );
+      return (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+      ) || isBootstrapSuperAdmin();
     }
 
     function isAdmin() {
@@ -83,11 +93,180 @@ service cloud.firestore {
     }
 
     function isStaff() {
-      return isAdmin() || (
-        isVerifiedUser() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'programme_officer'
+      return isAdmin() || isActiveProgrammeOfficer();
+    }
+
+    function isGlobalModuleEnabled(moduleKey) {
+      return !exists(/databases/$(database)/documents/adminSettings/globalPermissions)
+        || !(get(/databases/$(database)/documents/adminSettings/globalPermissions).data.permissions is map)
+        || !(moduleKey in get(/databases/$(database)/documents/adminSettings/globalPermissions).data.permissions)
+        || get(/databases/$(database)/documents/adminSettings/globalPermissions).data.permissions[moduleKey] == true;
+    }
+
+    function isModuleEnabledForCurrentAdmin(moduleKey) {
+      return (
+        exists(/databases/$(database)/documents/adminAccounts/$(request.auth.uid))
+        && get(/databases/$(database)/documents/adminAccounts/$(request.auth.uid)).data.permissionOverrides is map
+        && moduleKey in get(/databases/$(database)/documents/adminAccounts/$(request.auth.uid)).data.permissionOverrides
+      )
+        ? get(/databases/$(database)/documents/adminAccounts/$(request.auth.uid)).data.permissionOverrides[moduleKey] == true
+        : isGlobalModuleEnabled(moduleKey);
+    }
+
+    function isAdminWithModule(moduleKey) {
+      return isSuperAdmin()
+        || (isAssignedActiveAdminAccount() && isModuleEnabledForCurrentAdmin(moduleKey));
+    }
+
+    function isStaffWithModule(moduleKey) {
+      return isAdminWithModule(moduleKey)
+        || (isActiveProgrammeOfficer() && isModuleEnabledForCurrentAdmin(moduleKey));
+    }
+
+    function isAllowedSettingsKeys(dataMap) {
+      return dataMap.keys().hasOnly([
+        'heroTitle', 'heroTitleHi', 'heroSubtitle', 'heroSubtitleHi',
+        'officialLogoUrl', 'collegeSealUrl',
+        'announcementText', 'announcementTextHi', 'announcementLink', 'announcementActive',
+        'aboutUnitIntro', 'aboutUnitIntroHi', 'aboutUnitVision', 'aboutUnitVisionHi',
+        'aboutUnitMission', 'aboutUnitMissionHi'
+      ]);
+    }
+
+    function canCreateSiteSettings(dataMap) {
+      return isSuperAdmin() || (
+        dataMap is map
+        && isAllowedSettingsKeys(dataMap)
+        && (isStaffWithModule('hero_banner') || isStaffWithModule('notices') || isStaffWithModule('objectives'))
+        && (
+          !dataMap.keys().hasAny([
+            'heroTitle', 'heroTitleHi', 'heroSubtitle', 'heroSubtitleHi',
+            'officialLogoUrl', 'collegeSealUrl'
+          ])
+          || isStaffWithModule('hero_banner')
+        )
+        && (
+          !dataMap.keys().hasAny([
+            'announcementText', 'announcementTextHi', 'announcementLink', 'announcementActive'
+          ])
+          || isStaffWithModule('notices')
+        )
+        && (
+          !dataMap.keys().hasAny([
+            'aboutUnitIntro', 'aboutUnitIntroHi', 'aboutUnitVision', 'aboutUnitVisionHi',
+            'aboutUnitMission', 'aboutUnitMissionHi'
+          ])
+          || isStaffWithModule('objectives')
+        )
       );
+    }
+
+    function canUpdateSiteSettings(newMap, oldMap) {
+      return isSuperAdmin() || (
+        newMap is map
+        && oldMap is map
+        && isAllowedSettingsKeys(newMap)
+        && (isStaffWithModule('hero_banner') || isStaffWithModule('notices') || isStaffWithModule('objectives'))
+        && (
+          !newMap.diff(oldMap).affectedKeys().hasAny([
+            'heroTitle', 'heroTitleHi', 'heroSubtitle', 'heroSubtitleHi',
+            'officialLogoUrl', 'collegeSealUrl'
+          ])
+          || isStaffWithModule('hero_banner')
+        )
+        && (
+          !newMap.diff(oldMap).affectedKeys().hasAny([
+            'announcementText', 'announcementTextHi', 'announcementLink', 'announcementActive'
+          ])
+          || isStaffWithModule('notices')
+        )
+        && (
+          !newMap.diff(oldMap).affectedKeys().hasAny([
+            'aboutUnitIntro', 'aboutUnitIntroHi', 'aboutUnitVision', 'aboutUnitVisionHi',
+            'aboutUnitMission', 'aboutUnitMissionHi'
+          ])
+          || isStaffWithModule('objectives')
+        )
+      );
+    }
+
+    function isAllowedContactInfoKeys(dataMap) {
+      return dataMap.keys().hasOnly([
+        'institutionName', 'institutionNameHi', 'address', 'addressHi',
+        'officialEmail', 'contactPhone', 'officeHours', 'officeHoursHi',
+        'latitude', 'longitude', 'socialLinks'
+      ]);
+    }
+
+    function canCreateSiteContactInfo(dataMap) {
+      return isSuperAdmin() || (
+        dataMap is map
+        && isAllowedContactInfoKeys(dataMap)
+        && (isStaffWithModule('support_contact') || isStaffWithModule('footer_navigation'))
+        && (!('socialLinks' in dataMap) || isStaffWithModule('footer_navigation'))
+        && (
+          !dataMap.keys().hasAny([
+            'institutionName', 'institutionNameHi', 'address', 'addressHi',
+            'officialEmail', 'contactPhone', 'officeHours', 'officeHoursHi',
+            'latitude', 'longitude'
+          ])
+          || isStaffWithModule('support_contact')
+        )
+      );
+    }
+
+    function canUpdateSiteContactInfo(newMap, oldMap) {
+      return isSuperAdmin() || (
+        newMap is map
+        && oldMap is map
+        && isAllowedContactInfoKeys(newMap)
+        && (isStaffWithModule('support_contact') || isStaffWithModule('footer_navigation'))
+        && (
+          !newMap.diff(oldMap).affectedKeys().hasAny(['socialLinks'])
+          || isStaffWithModule('footer_navigation')
+        )
+        && (
+          !newMap.diff(oldMap).affectedKeys().hasAny([
+            'institutionName', 'institutionNameHi', 'address', 'addressHi',
+            'officialEmail', 'contactPhone', 'officeHours', 'officeHoursHi',
+            'latitude', 'longitude'
+          ])
+          || isStaffWithModule('support_contact')
+        )
+      );
+    }
+
+    function canCreateSiteContentDoc(docId, dataMap) {
+      return docId == 'serviceHoursRules' ? isSuperAdmin()
+        : docId == 'heroSlides' ? isStaffWithModule('hero_banner')
+        : docId in ['objectives', 'collaborators', 'professorMessages', 'statistics'] ? isStaffWithModule('objectives')
+        : docId == 'storeSettings' ? isStaffWithModule('merchandise')
+        : docId == 'legal' ? isStaffWithModule('footer_navigation')
+        : docId == 'settings' ? canCreateSiteSettings(dataMap)
+        : docId == 'contactInfo' ? canCreateSiteContactInfo(dataMap)
+        : isSuperAdmin();
+    }
+
+    function canUpdateSiteContentDoc(docId, newMap, oldMap) {
+      return docId == 'serviceHoursRules' ? isSuperAdmin()
+        : docId == 'heroSlides' ? isStaffWithModule('hero_banner')
+        : docId in ['objectives', 'collaborators', 'professorMessages', 'statistics'] ? isStaffWithModule('objectives')
+        : docId == 'storeSettings' ? isStaffWithModule('merchandise')
+        : docId == 'legal' ? isStaffWithModule('footer_navigation')
+        : docId == 'settings' ? canUpdateSiteSettings(newMap, oldMap)
+        : docId == 'contactInfo' ? canUpdateSiteContactInfo(newMap, oldMap)
+        : isSuperAdmin();
+    }
+
+    function canDeleteSiteContentDoc(docId) {
+      return docId == 'serviceHoursRules' ? isSuperAdmin()
+        : docId == 'heroSlides' ? isAdminWithModule('hero_banner')
+        : docId in ['objectives', 'collaborators', 'professorMessages', 'statistics'] ? isAdminWithModule('objectives')
+        : docId == 'storeSettings' ? isAdminWithModule('merchandise')
+        : docId == 'legal' ? isAdminWithModule('footer_navigation')
+        : docId == 'settings' ? (isAdminWithModule('hero_banner') && isAdminWithModule('notices') && isAdminWithModule('objectives'))
+        : docId == 'contactInfo' ? (isAdminWithModule('support_contact') && isAdminWithModule('footer_navigation'))
+        : isSuperAdmin();
     }
 
     function isOwner(uid) {
@@ -201,6 +380,17 @@ service cloud.firestore {
         && isValidAdminPermissionsMap(data.permissions)
         && isValidId(data.updatedByUid)
         && data.updatedAt is timestamp;
+    }
+
+    function isValidRetiredAdminAuthRef(data) {
+      return data.keys().hasAll(['uid', 'adminId', 'authEmail', 'reason', 'retiredByUid', 'retiredAt'])
+        && data.keys().hasOnly(['uid', 'adminId', 'authEmail', 'reason', 'retiredByUid', 'retiredAt'])
+        && isValidId(data.uid)
+        && isValidAdminId(data.adminId)
+        && isValidEmail(data.authEmail)
+        && data.reason in ['deleted', 'passcode_reset']
+        && isValidId(data.retiredByUid)
+        && data.retiredAt is timestamp;
     }
 
     function isValidSystemSetupLock(data) {
@@ -835,8 +1025,8 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdminWithModule('volunteers_hours'));
+      allow list: if isAdminWithModule('volunteers_hours');
       allow create: if isValidId(userId)
         && isValidUserAccount(incoming())
         && incoming().createdAt == request.time
@@ -869,14 +1059,14 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
           )
           || (isSuperAdmin() && userId != request.auth.uid)
-          || (isStaff() && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['volunteerDocId', 'updatedAt']))
+          || (isStaffWithModule('volunteers_hours') && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['volunteerDocId', 'updatedAt']))
         );
       allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
     }
 
     match /admins/{userId} {
-      allow get: if isValidId(userId) && (isOwnerUid(userId) || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isValidId(userId) && (isOwnerUid(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
       allow create: if isValidId(userId)
         && isValidAdminRole(incoming())
         && incoming().uid == userId
@@ -950,7 +1140,7 @@ service cloud.firestore {
     }
 
     match /adminSettings/{docId} {
-      allow get: if docId == 'globalPermissions' && (isSuperAdmin() || isAdmin());
+      allow get: if docId == 'globalPermissions' && isStaff();
       allow list: if isSuperAdmin();
       allow create, update: if docId == 'globalPermissions'
         && isSuperAdmin()
@@ -959,13 +1149,38 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /retiredAdminAuthRefs/{refUid} {
+      allow get, list: if isSuperAdmin();
+      allow create: if isValidId(refUid)
+        && isSuperAdmin()
+        && isValidRetiredAdminAuthRef(incoming())
+        && incoming().uid == refUid
+        && incoming().retiredByUid == request.auth.uid
+        && incoming().retiredAt == request.time;
+      allow update: if isValidId(refUid)
+        && isSuperAdmin()
+        && isValidRetiredAdminAuthRef(incoming())
+        && incoming().uid == existing().uid
+        && incoming().retiredByUid == request.auth.uid
+        && incoming().retiredAt == request.time;
+      allow delete: if isValidId(refUid) && isSuperAdmin();
+    }
+
     match /counters/{counterId} {
-      allow get: if isValidId(counterId) && isStaff();
-      allow list: if isStaff();
+      allow get: if isValidId(counterId) && (
+        counterId.matches('^vol_.*') ? isStaffWithModule('volunteers_hours')
+          : counterId.matches('^cert_.*') ? isStaffWithModule('certificates')
+          : isSuperAdmin()
+      );
+      allow list: if isStaffWithModule('volunteers_hours') || isStaffWithModule('certificates');
       allow create, update: if isValidId(counterId)
-        && isStaff()
         && isValidSequenceCounter(incoming())
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          counterId.matches('^vol_.*') ? isStaffWithModule('volunteers_hours')
+            : counterId.matches('^cert_.*') ? isStaffWithModule('certificates')
+            : isSuperAdmin()
+        );
       allow delete: if isValidId(counterId) && isSuperAdmin();
     }
 
@@ -979,19 +1194,19 @@ service cloud.firestore {
     }
 
     match /volunteers/{volunteerId} {
-      allow get: if isValidId(volunteerId) && isStaff();
-      allow list: if isStaff();
+      allow get: if isValidId(volunteerId) && isStaffWithModule('volunteers_hours');
+      allow list: if isStaffWithModule('volunteers_hours');
       allow create: if isValidId(volunteerId)
-        && isStaff()
+        && isStaffWithModule('volunteers_hours')
         && isValidVolunteer(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(volunteerId)
-        && isStaff()
+        && isStaffWithModule('volunteers_hours')
         && isValidVolunteer(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(volunteerId) && isAdmin();
+      allow delete: if isValidId(volunteerId) && isAdminWithModule('volunteers_hours');
     }
 
     match /volunteerHourLedgers/{accessKey} {
@@ -1000,69 +1215,69 @@ service cloud.firestore {
 
     match /publicVolunteerHours/{volunteerId} {
       allow get: if isValidId(volunteerId) && volunteerId.size() >= 4 && volunteerId.size() <= 40 && volunteerId.matches('^[A-Z0-9_\\-]+$');
-      allow list: if isStaff();
+      allow list: if isStaffWithModule('volunteers_hours');
       allow create: if isValidId(volunteerId)
-        && isStaff()
+        && isStaffWithModule('volunteers_hours')
         && isValidPublicVolunteerHours(incoming())
         && incoming().volunteerId == volunteerId
         && incoming().updatedAt == request.time;
       allow update: if isValidId(volunteerId)
-        && isStaff()
+        && isStaffWithModule('volunteers_hours')
         && isValidPublicVolunteerHours(incoming())
         && incoming().volunteerId == existing().volunteerId
         && incoming().volunteerId == volunteerId
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(volunteerId) && isAdmin();
+      allow delete: if isValidId(volunteerId) && isAdminWithModule('volunteers_hours');
     }
 
     match /events/{eventId} {
-      allow get: if isValidId(eventId) && (existing().publishStatus == 'Published' || isStaff());
-      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow get: if isValidId(eventId) && (existing().publishStatus == 'Published' || isStaffWithModule('activities_events'));
+      allow list: if resource.data.publishStatus == 'Published' || isStaffWithModule('activities_events');
       allow create: if isValidId(eventId)
-        && isStaff()
+        && isStaffWithModule('activities_events')
         && isValidEvent(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(eventId)
-        && isStaff()
+        && isStaffWithModule('activities_events')
         && isValidEvent(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(eventId) && isAdmin();
+      allow delete: if isValidId(eventId) && isAdminWithModule('activities_events');
     }
 
     match /eventRegistrations/{regId} {
-      allow get: if isValidId(regId) && isStaff();
-      allow list: if isStaff();
+      allow get: if isValidId(regId) && isStaffWithModule('activities_events');
+      allow list: if isStaffWithModule('activities_events');
       allow create, update: if false;
-      allow delete: if isValidId(regId) && isAdmin();
+      allow delete: if isValidId(regId) && isAdminWithModule('activities_events');
     }
 
     match /attendance/{attId} {
-      allow get: if isValidId(attId) && isStaff();
-      allow list: if isStaff();
+      allow get: if isValidId(attId) && isStaffWithModule('activities_events');
+      allow list: if isStaffWithModule('activities_events');
       allow create: if isValidId(attId)
-        && isStaff()
+        && isStaffWithModule('activities_events')
         && isValidAttendanceRecord(incoming())
         && attId == (incoming().eventId + '_' + incoming().uid)
         && exists(/databases/$(database)/documents/events/$(incoming().eventId))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(attId)
-        && isStaff()
+        && isStaffWithModule('activities_events')
         && isValidAttendanceRecord(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().eventId == existing().eventId
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(attId) && isAdmin();
+      allow delete: if isValidId(attId) && isAdminWithModule('activities_events');
     }
 
     match /hourAuditLogs/{auditId} {
-      allow get: if isValidId(auditId) && isStaff();
-      allow list: if isStaff();
+      allow get: if isValidId(auditId) && isStaffWithModule('volunteers_hours');
+      allow list: if isStaffWithModule('volunteers_hours');
       allow create: if isValidId(auditId)
-        && isStaff()
+        && isStaffWithModule('volunteers_hours')
         && isValidHourAuditLog(incoming())
         && incoming().performedByUid == request.auth.uid
         && incoming().createdAt == request.time;
@@ -1070,137 +1285,137 @@ service cloud.firestore {
     }
 
     match /activities/{activityId} {
-      allow get: if isValidId(activityId) && (existing().publishStatus == 'Published' || isStaff());
-      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow get: if isValidId(activityId) && (existing().publishStatus == 'Published' || isStaffWithModule('activities_events'));
+      allow list: if resource.data.publishStatus == 'Published' || isStaffWithModule('activities_events');
       allow create: if isValidId(activityId)
-        && isStaff()
+        && isStaffWithModule('activities_events')
         && isValidActivity(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(activityId)
-        && isStaff()
+        && isStaffWithModule('activities_events')
         && isValidActivity(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(activityId) && isAdmin();
+      allow delete: if isValidId(activityId) && isAdminWithModule('activities_events');
     }
 
     match /galleryAlbums/{albumId} {
-      allow get: if isValidId(albumId) && (existing().publishStatus == 'Published' || isStaff());
-      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow get: if isValidId(albumId) && (existing().publishStatus == 'Published' || isStaffWithModule('gallery'));
+      allow list: if resource.data.publishStatus == 'Published' || isStaffWithModule('gallery');
       allow create: if isValidId(albumId)
-        && isStaff()
+        && isStaffWithModule('gallery')
         && isValidGalleryAlbum(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(albumId)
-        && isStaff()
+        && isStaffWithModule('gallery')
         && isValidGalleryAlbum(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(albumId) && isAdmin();
+      allow delete: if isValidId(albumId) && isAdminWithModule('gallery');
     }
 
     match /galleryItems/{itemId} {
-      allow get: if isValidId(itemId) && (existing().publishStatus == 'Published' || isStaff());
-      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow get: if isValidId(itemId) && (existing().publishStatus == 'Published' || isStaffWithModule('gallery'));
+      allow list: if resource.data.publishStatus == 'Published' || isStaffWithModule('gallery');
       allow create: if isValidId(itemId)
-        && isStaff()
+        && isStaffWithModule('gallery')
         && isValidGalleryItem(incoming())
         && exists(/databases/$(database)/documents/galleryAlbums/$(incoming().albumId))
         && incoming().createdAt == request.time;
       allow update: if isValidId(itemId)
-        && isStaff()
+        && isStaffWithModule('gallery')
         && isValidGalleryItem(incoming())
         && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(itemId) && isAdmin();
+      allow delete: if isValidId(itemId) && isAdminWithModule('gallery');
     }
 
     match /notices/{noticeId} {
-      allow get: if isValidId(noticeId) && (existing().publishStatus == 'Published' || isStaff());
-      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow get: if isValidId(noticeId) && (existing().publishStatus == 'Published' || isStaffWithModule('notices'));
+      allow list: if resource.data.publishStatus == 'Published' || isStaffWithModule('notices');
       allow create: if isValidId(noticeId)
-        && isStaff()
+        && isStaffWithModule('notices')
         && isValidNotice(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(noticeId)
-        && isStaff()
+        && isStaffWithModule('notices')
         && isValidNotice(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(noticeId) && isAdmin();
+      allow delete: if isValidId(noticeId) && isAdminWithModule('notices');
     }
 
     match /latestUpdates/{updateId} {
-      allow get: if isValidId(updateId) && (existing().publishStatus == 'Published' || isStaff());
-      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow get: if isValidId(updateId) && (existing().publishStatus == 'Published' || isStaffWithModule('notices'));
+      allow list: if resource.data.publishStatus == 'Published' || isStaffWithModule('notices');
       allow create: if isValidId(updateId)
-        && isStaff()
+        && isStaffWithModule('notices')
         && isValidLatestUpdate(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(updateId)
-        && isStaff()
+        && isStaffWithModule('notices')
         && isValidLatestUpdate(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(updateId) && isAdmin();
+      allow delete: if isValidId(updateId) && isAdminWithModule('notices');
     }
 
     match /achievements/{achievementId} {
-      allow get: if isValidId(achievementId) && (existing().publishStatus == 'Published' || isStaff());
-      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow get: if isValidId(achievementId) && (existing().publishStatus == 'Published' || isStaffWithModule('objectives'));
+      allow list: if resource.data.publishStatus == 'Published' || isStaffWithModule('objectives');
       allow create: if isValidId(achievementId)
-        && isStaff()
+        && isStaffWithModule('objectives')
         && isValidAchievement(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(achievementId)
-        && isStaff()
+        && isStaffWithModule('objectives')
         && isValidAchievement(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(achievementId) && isAdmin();
+      allow delete: if isValidId(achievementId) && isAdminWithModule('objectives');
     }
 
     match /teamMembers/{memberId} {
-      allow get: if isValidId(memberId) && (existing().publishStatus == 'Published' || isStaff());
-      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow get: if isValidId(memberId) && (existing().publishStatus == 'Published' || isStaffWithModule('support_contact'));
+      allow list: if resource.data.publishStatus == 'Published' || isStaffWithModule('support_contact');
       allow create: if isValidId(memberId)
-        && isStaff()
+        && isStaffWithModule('support_contact')
         && isValidTeamMember(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(memberId)
-        && isStaff()
+        && isStaffWithModule('support_contact')
         && isValidTeamMember(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(memberId) && isAdmin();
+      allow delete: if isValidId(memberId) && isAdminWithModule('support_contact');
     }
 
     match /certificateTemplates/{templateId} {
-      allow get: if isValidId(templateId) && isStaff();
-      allow list: if isStaff();
+      allow get: if isValidId(templateId) && isStaffWithModule('certificates');
+      allow list: if isStaffWithModule('certificates');
       allow create: if isValidId(templateId)
-        && isStaff()
+        && isStaffWithModule('certificates')
         && isValidCertificateTemplate(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(templateId)
-        && isStaff()
+        && isStaffWithModule('certificates')
         && isValidCertificateTemplate(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(templateId) && isAdmin();
+      allow delete: if isValidId(templateId) && isAdminWithModule('certificates');
     }
 
     match /certificates/{certificateId} {
-      allow get: if isValidId(certificateId) && isStaff();
-      allow list: if isStaff();
+      allow get: if isValidId(certificateId) && isStaffWithModule('certificates');
+      allow list: if isStaffWithModule('certificates');
       allow create: if isValidId(certificateId)
-        && isStaff()
+        && isStaffWithModule('certificates')
         && isValidCertificate(incoming())
         && incoming().certificateId == certificateId
         && incoming().createdAt == request.time
@@ -1208,60 +1423,66 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/certificateVerifications/$(certificateId))
         && getAfter(/databases/$(database)/documents/certificateVerifications/$(certificateId)).data.status == incoming().status;
       allow update: if isValidId(certificateId)
-        && isStaff()
+        && isStaffWithModule('certificates')
         && isValidCertificate(incoming())
         && incoming().certificateId == existing().certificateId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && getAfter(/databases/$(database)/documents/certificateVerifications/$(certificateId)).data.status == incoming().status;
-      allow delete: if isValidId(certificateId) && isAdmin();
+      allow delete: if isValidId(certificateId) && isAdminWithModule('certificates');
     }
 
     match /certificateVerifications/{certificateId} {
       allow get: if isValidId(certificateId);
-      allow list: if isStaff();
+      allow list: if isStaffWithModule('certificates');
       allow create: if isValidId(certificateId)
-        && isStaff()
+        && isStaffWithModule('certificates')
         && isValidCertificateVerification(incoming())
         && incoming().certificateId == certificateId
         && incoming().updatedAt == request.time;
       allow update: if isValidId(certificateId)
-        && isStaff()
+        && isStaffWithModule('certificates')
         && isValidCertificateVerification(incoming())
         && incoming().certificateId == existing().certificateId
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(certificateId) && isAdmin();
+      allow delete: if isValidId(certificateId) && isAdminWithModule('certificates');
     }
 
     match /bloodDonors/{donorId} {
-      allow get, list: if isStaff();
+      allow get, list: if isStaffWithModule('support_contact');
       allow create: if isValidId(donorId)
         && isValidBloodDonor(incoming())
         && incoming().createdAt == request.time;
-      allow update, delete: if isValidId(donorId) && isAdmin();
+      allow update, delete: if isValidId(donorId) && isAdminWithModule('support_contact');
     }
 
     match /contactMessages/{messageId} {
-      allow get, list: if isStaff();
+      allow get, list: if isStaffWithModule('support_contact');
       allow create: if isValidId(messageId)
         && isValidContactMessage(incoming())
         && incoming().status == 'Unread'
         && incoming().createdAt == request.time;
       allow update: if isValidId(messageId)
-        && isStaff()
+        && isStaffWithModule('support_contact')
         && isValidContactMessage(incoming())
         && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(messageId) && isAdmin();
+      allow delete: if isValidId(messageId) && isAdminWithModule('support_contact');
     }
 
     match /siteContent/{docId} {
       allow get: if isValidId(docId);
       allow list: if true;
-      allow create, update: if isValidId(docId)
+      allow create: if isValidId(docId)
         && isValidSiteContent(incoming())
+        && incoming().sectionKey == docId
         && incoming().updatedAt == request.time
-        && (docId == 'serviceHoursRules' ? isSuperAdmin() : isStaff());
-      allow delete: if isValidId(docId) && (docId == 'serviceHoursRules' ? isSuperAdmin() : isAdmin());
+        && canCreateSiteContentDoc(docId, incoming().data);
+      allow update: if isValidId(docId)
+        && isValidSiteContent(incoming())
+        && incoming().sectionKey == docId
+        && incoming().updatedAt == request.time
+        && canUpdateSiteContentDoc(docId, incoming().data, existing().data);
+      allow delete: if isValidId(docId) && canDeleteSiteContentDoc(docId);
     }
 
     // Volunteer portal notifications disabled
@@ -1270,56 +1491,56 @@ service cloud.firestore {
     }
 
     match /blogPosts/{postId} {
-      allow get: if isValidId(postId) && (existing().publishStatus == 'Published' || isStaff());
-      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow get: if isValidId(postId) && (existing().publishStatus == 'Published' || isStaffWithModule('support_contact'));
+      allow list: if resource.data.publishStatus == 'Published' || isStaffWithModule('support_contact');
       allow create: if isValidId(postId)
-        && isStaff()
+        && isStaffWithModule('support_contact')
         && isValidBlogPost(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(postId)
-        && isStaff()
+        && isStaffWithModule('support_contact')
         && isValidBlogPost(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(postId) && isAdmin();
+      allow delete: if isValidId(postId) && isAdminWithModule('support_contact');
     }
 
     match /faqs/{faqId} {
-      allow get: if isValidId(faqId) && (existing().publishStatus == 'Published' || isStaff());
-      allow list: if resource.data.publishStatus == 'Published' || isStaff();
+      allow get: if isValidId(faqId) && (existing().publishStatus == 'Published' || isStaffWithModule('support_contact'));
+      allow list: if resource.data.publishStatus == 'Published' || isStaffWithModule('support_contact');
       allow create: if isValidId(faqId)
-        && isStaff()
+        && isStaffWithModule('support_contact')
         && isValidFaqItem(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(faqId)
-        && isStaff()
+        && isStaffWithModule('support_contact')
         && isValidFaqItem(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(faqId) && isAdmin();
+      allow delete: if isValidId(faqId) && isAdminWithModule('support_contact');
     }
 
     match /merchandiseProducts/{productId} {
-      allow get: if isValidId(productId) && (existing().active == true || isStaff());
-      allow list: if resource.data.active == true || isStaff();
+      allow get: if isValidId(productId) && (existing().active == true || isStaffWithModule('merchandise'));
+      allow list: if resource.data.active == true || isStaffWithModule('merchandise');
       allow create: if isValidId(productId)
-        && isStaff()
+        && isStaffWithModule('merchandise')
         && isValidMerchandiseProduct(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(productId)
-        && isStaff()
+        && isStaffWithModule('merchandise')
         && isValidMerchandiseProduct(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(productId) && isAdmin();
+      allow delete: if isValidId(productId) && isAdminWithModule('merchandise');
     }
 
     match /merchandiseOrders/{orderId} {
-      allow get: if isValidId(orderId) && (isStaff() || (isVerifiedUser() && existing().customerUid == request.auth.uid));
-      allow list: if isStaff() || (isVerifiedUser() && resource.data.customerUid == request.auth.uid);
+      allow get: if isValidId(orderId) && (isStaffWithModule('merchandise') || (isVerifiedUser() && existing().customerUid == request.auth.uid));
+      allow list: if isStaffWithModule('merchandise') || (isVerifiedUser() && resource.data.customerUid == request.auth.uid);
       allow create: if isValidId(orderId)
         && isValidMerchandiseOrder(incoming())
         && incoming().orderStatus == 'Pending'
@@ -1377,18 +1598,18 @@ service cloud.firestore {
           )
         );
       allow update: if isValidId(orderId)
-        && isStaff()
+        && isStaffWithModule('merchandise')
         && isValidMerchandiseOrder(incoming())
         && incoming().createdAt == existing().createdAt
         && incoming().orderNumber == existing().orderNumber
         && incoming().updatedAt == request.time
         && getAfter(/databases/$(database)/documents/merchandiseOrderTrackers/$(incoming().orderNumber)).data.orderStatus == incoming().orderStatus;
-      allow delete: if isValidId(orderId) && isAdmin();
+      allow delete: if isValidId(orderId) && isAdminWithModule('merchandise');
     }
 
     match /merchandiseOrderTrackers/{orderNumber} {
       allow get: if isValidId(orderNumber);
-      allow list: if isStaff();
+      allow list: if isStaffWithModule('merchandise');
       allow create: if isValidId(orderNumber)
         && isValidMerchandiseOrderTracker(incoming())
         && incoming().orderNumber == orderNumber
@@ -1396,12 +1617,12 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(orderNumber)
-        && isStaff()
+        && isStaffWithModule('merchandise')
         && isValidMerchandiseOrderTracker(incoming())
         && incoming().orderNumber == existing().orderNumber
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(orderNumber) && isAdmin();
+      allow delete: if isValidId(orderNumber) && isAdminWithModule('merchandise');
     }
   }
 }

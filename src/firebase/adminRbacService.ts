@@ -1,6 +1,7 @@
 import { deleteApp, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   initializeAuth,
   inMemoryPersistence,
   signInWithEmailAndPassword,
@@ -129,26 +130,53 @@ export function extractFriendlyFirebaseError(err: unknown): string {
 async function createProvisionedAuthCredential(params: {
   authEmail: string;
   passcode: string;
-}): Promise<{ uid: string }> {
+}): Promise<{
+  uid: string;
+  finalizeCleanup: () => Promise<void>;
+  rollbackAndCleanup: () => Promise<void>;
+}> {
   const secondaryName = `nssAdminProv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  let secondaryApp: FirebaseApp | null = null;
+  const secondaryApp: FirebaseApp = initializeApp(firebaseConfig, secondaryName);
+  const secondaryAuth = initializeAuth(secondaryApp, {
+    persistence: inMemoryPersistence,
+  });
+
+  let credUser: User | null = null;
   try {
-    secondaryApp = initializeApp(firebaseConfig, secondaryName);
-    const secondaryAuth = initializeAuth(secondaryApp, {
-      persistence: inMemoryPersistence,
-    });
     const cred = await createUserWithEmailAndPassword(
       secondaryAuth,
       params.authEmail,
       params.passcode
     );
+    credUser = cred.user;
     const uid = cred.user.uid;
-    await signOut(secondaryAuth).catch(() => undefined);
-    return { uid };
-  } finally {
-    if (secondaryApp) {
+    let cleaned = false;
+
+    const finalizeCleanup = async () => {
+      if (cleaned) return;
+      cleaned = true;
+      await signOut(secondaryAuth).catch(() => undefined);
       await deleteApp(secondaryApp).catch(() => undefined);
-    }
+    };
+
+    const rollbackAndCleanup = async () => {
+      if (cleaned) return;
+      cleaned = true;
+      try {
+        if (credUser) {
+          await deleteUser(credUser).catch(() => undefined);
+        }
+      } finally {
+        await signOut(secondaryAuth).catch(() => undefined);
+        await deleteApp(secondaryApp).catch(() => undefined);
+      }
+    };
+
+    return { uid, finalizeCleanup, rollbackAndCleanup };
+  } catch (err) {
+    await signOut(secondaryAuth).catch(() => undefined);
+    await deleteApp(secondaryApp).catch(() => undefined);
+    throw err;
   }
 }
 
@@ -244,7 +272,8 @@ export async function createAdminAccountInFirestore(params: {
   }
 
   const authEmail = buildAdminAuthEmail(adminId);
-  const { uid } = await createProvisionedAuthCredential({ authEmail, passcode });
+  const provisioned = await createProvisionedAuthCredential({ authEmail, passcode });
+  const { uid } = provisioned;
 
   const nowIso = new Date().toISOString();
   const batch = writeBatch(db);
@@ -276,7 +305,9 @@ export async function createAdminAccountInFirestore(params: {
 
   try {
     await batch.commit();
+    await provisioned.finalizeCleanup();
   } catch (err) {
+    await provisioned.rollbackAndCleanup();
     handleFirestoreError(err, OperationType.WRITE, `adminAccounts/${uid}`);
   }
 
@@ -344,10 +375,11 @@ export async function updateAdminAccountInFirestore(params: {
 
   if (hasPasscodeReset) {
     const newAuthEmail = buildAdminAuthEmail(targetAdminId);
-    const { uid: newUid } = await createProvisionedAuthCredential({
+    const provisioned = await createProvisionedAuthCredential({
       authEmail: newAuthEmail,
       passcode: params.nextPasscode!,
     });
+    const { uid: newUid } = provisioned;
 
     const batch = writeBatch(db);
     batch.set(doc(db, 'admins', newUid), {
@@ -382,11 +414,23 @@ export async function updateAdminAccountInFirestore(params: {
     if (cur.uid && cur.uid !== newUid) {
       batch.delete(doc(db, 'admins', cur.uid));
       batch.delete(doc(db, 'adminAccounts', cur.uid));
+      if (cur.authEmail) {
+        batch.set(doc(db, 'retiredAdminAuthRefs', cur.uid), {
+          uid: cur.uid,
+          adminId: cur.adminId,
+          authEmail: cur.authEmail,
+          reason: 'passcode_reset',
+          retiredByUid: params.actorUid,
+          retiredAt: serverTimestamp(),
+        });
+      }
     }
 
     try {
       await batch.commit();
+      await provisioned.finalizeCleanup();
     } catch (err) {
+      await provisioned.rollbackAndCleanup();
       handleFirestoreError(err, OperationType.WRITE, `adminAccounts/${newUid}`);
     }
 
@@ -441,11 +485,25 @@ export async function updateAdminAccountInFirestore(params: {
 export async function deleteAdminAccountInFirestore(account: {
   uid: string;
   adminId: string;
+  authEmail?: string;
+  actorUid?: string;
 }): Promise<void> {
+  const cleanAdminId = normalizeAdminId(account.adminId);
+  const actorUid = account.actorUid || auth.currentUser?.uid || '';
   const batch = writeBatch(db);
   batch.delete(doc(db, 'admins', account.uid));
   batch.delete(doc(db, 'adminAccounts', account.uid));
-  batch.delete(doc(db, 'adminDirectory', normalizeAdminId(account.adminId)));
+  batch.delete(doc(db, 'adminDirectory', cleanAdminId));
+  if (account.authEmail && actorUid) {
+    batch.set(doc(db, 'retiredAdminAuthRefs', account.uid), {
+      uid: account.uid,
+      adminId: cleanAdminId,
+      authEmail: account.authEmail,
+      reason: 'deleted',
+      retiredByUid: actorUid,
+      retiredAt: serverTimestamp(),
+    });
+  }
 
   try {
     await batch.commit();

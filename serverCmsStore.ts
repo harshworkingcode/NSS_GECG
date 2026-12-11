@@ -2,13 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {
-  DEFAULT_ADMIN_PERMISSIONS,
-  normalizeAdminPermissionMap,
-  type AdminPermissionMap,
-} from './src/utils/adminPermissions.js';
-import {
   resolveStatelessSigningSecret,
-  type AdminAccountRecord,
   type SuperadminSetupRecord,
 } from './src/utils/rbacAuth.js';
 import {
@@ -66,8 +60,6 @@ export const ALL_CMS_COLLECTIONS = new Set([
 export interface PersistedRbacConfig {
   tokenSigningSecret: string;
   superadminSetup: SuperadminSetupRecord | null;
-  adminAccounts: AdminAccountRecord[];
-  adminPermissions: AdminPermissionMap;
   updatedAt: string;
 }
 
@@ -146,11 +138,6 @@ function normalizeLoadedRbacConfig(
     config: {
       tokenSigningSecret: secret,
       superadminSetup: raw?.superadminSetup || null,
-      adminAccounts: Array.isArray(raw?.adminAccounts) ? raw.adminAccounts : [],
-      adminPermissions: normalizeAdminPermissionMap(
-        raw?.adminPermissions,
-        DEFAULT_ADMIN_PERMISSIONS
-      ),
       updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
     },
   };

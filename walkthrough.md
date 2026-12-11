@@ -1,11 +1,14 @@
 # Security Summary
 
-**Reviewed Files**: 26
-**Issues Resolved**: 10
+**Reviewed Files**: 31
+**Issues Resolved**: 14
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
 |---|---|---|---|---|---|---|
+| Direct Firestore Module Permission Bypass | `firestore.rules` | 64 | `firestore.rules` verified whether a user was an active Admin or staff member, without enforcing global or per-admin module permissions (`notices`, `gallery`, `volunteers_hours`, etc.) or locking `siteContent/serviceHoursRules` to Superadmin on direct client reads/writes. | High | Fixed | Added `isGlobalModuleEnabled()`, `isModuleEnabledForCurrentAdmin()`, `isStaffWithModule()`, and `isAdminWithModule()` across all operational collections, added composite field-level rules for `siteContent/settings` and `siteContent/contactInfo`, restricted `/admins/{userId}` reads, and locked `siteContent/serviceHoursRules` to `isSuperAdmin()`. |
+| Stale 8-Hour Token Claims & Blind Session Trust | `server.ts` | 1086 | Backend routes (`/api/admin/*`, `/api/coordinator/hours/*`, `/api/analytics/admin-details`, `/api/auth/session`) trusted permissions embedded in an 8-hour HMAC cookie/token instead of verifying live Firestore account status and permissions. | High | Fixed | Removed `tokenPermissions` trust, required verified `X-Firebase-ID-Token` matching the Admin UID via `resolveLiveAdminAccess()`, enforced live Firestore `admins/{uid}` + `adminAccounts/{uid}` + `adminSettings/globalPermissions` checks (zero cache on mutations, 10s read cache), and immediately cleared session cookies with HTTP 401/403 when disabled or revoked. |
+| Orphaned Firebase Auth & Legacy Admin Storage | `src/firebase/adminRbacService.ts` | 132 | Failed batch commits during Admin creation or passcode reset could leave orphaned accounts in Firebase Auth, deleted accounts lacked audit tracking, and `/api/superadmin/admins*` still exposed temporary `/tmp/nss-data.json` storage. | Medium | Fixed | Added secondary-app `deleteUser()` rollback on failed batch commits, recorded `retiredAdminAuthRefs/{uid}` on deletions/resets for Firebase Auth console cleanup, enforced `signOut()` on orphaned/disabled sessions in `AuthContext.tsx`, and removed `/api/superadmin/admins*`, `/api/superadmin/permissions`, and runtime `adminAccounts`/`adminPermissions` fallbacks from `server.ts` and `serverCmsStore.ts`. |
 | Spoofable Client IP in Rate Limiter | `server.ts` | 233 | `resolveClientIp()` manually read the leftmost value of the raw `X-Forwarded-For` header even with `trust proxy = 1` configured, allowing callers to bypass IP-based rate limits by rotating forged headers. | High | Fixed | Updated `resolveClientIp()` to use Express's `trust proxy`-resolved `req.ip` (with `req.socket.remoteAddress` fallback), preventing client header spoofing. |
 | Merchandise Payment Mode & Price Integrity | `firestore.rules` | 1110 | Order creation allowed `'test'` mode orders even when live mode was configured and did not validate live Razorpay token formats or cross-check tracker totals on creation. | High | Fixed | Enforced `storeSettings` `storeEnabled`/`codEnabled`/`testMode` checks, strict Razorpay live `order_`/`pay_`/64-hex signature patterns, and tracker total/status consistency in `firestore.rules` (deployed). |
 | Unvalidated Partner Website Links | `src/pages/HomePage.tsx` | 543 | Collaborator anchor tags rendered `partner.websiteUrl` directly into `href` without validating the URL protocol at render time. | Medium | Fixed | Guarded collaborator `href` rendering with `isSafeUrl()` so only `http:`, `https:`, or relative URLs render as clickable links. |
@@ -20,6 +23,7 @@
 ### Safeguards Verified
 | Area | File | How It's Protected |
 |---|---|---|
+| Live Firebase Token Verification | `src/utils/portalApi.ts` | Attaches a fresh `X-Firebase-ID-Token` automatically on protected Admin/Coordinator/Session API calls, while `server.ts` enforces live UID and Firestore profile validation on every request. |
 | Privacy & Terms Rendering | `src/pages/LegalPages.tsx` | Renders CMS-editable bilingual policies paragraph-by-paragraph via `parsePolicyParagraphs()` with plain React text nodes and no raw HTML injection. |
 | Spreadsheet Export Safety | `src/utils/validation.ts` | Escapes leading formula triggers (`=`, `+`, `-`, `@`, tab, CR) in `sanitizeCsvCell()` across all staff CSV exports. |
 | Zero Hardcoded Secrets | `src/firebase/config.ts` | Loads Firebase client configuration from `firebase-applet-config.json` and Google Maps credentials via environment/Cloud configuration; zero private credentials exist in client source. |

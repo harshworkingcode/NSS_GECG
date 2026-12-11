@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -304,7 +304,9 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   professorMessages,
   onRefreshSiteContent,
 }) => {
-  const { user: firebaseUser, logout: firebaseLogout } = useAuth();
+  const { user: firebaseUser, loading: authLoading, logout: firebaseLogout } = useAuth();
+  const firebaseUserRef = useRef(firebaseUser);
+  firebaseUserRef.current = firebaseUser;
   const navigate = useNavigate();
 
   const [checkingSession, setCheckingSession] = useState(true);
@@ -355,12 +357,13 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const syncPermissions = useCallback(async () => {
     try {
       const headers: Record<string, string> = {};
-      if (firebaseUser) {
+      const activeUser = firebaseUserRef.current;
+      if (activeUser) {
         try {
-          const idToken = await firebaseUser.getIdToken();
+          const idToken = await activeUser.getIdToken();
           if (idToken) headers['X-Firebase-ID-Token'] = idToken;
         } catch {
-          // Proceed with portal token
+          // Handled cleanly by 401 response if token is unavailable
         }
       }
       const res = await portalFetch<{
@@ -374,20 +377,38 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
         setPermissions(normalizeAdminPermissionMap(res.permissions, DEFAULT_ADMIN_PERMISSIONS));
       }
     } catch (err) {
+      const status = (err as { status?: number })?.status;
       const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('401') || msg.includes('403') || msg.toLowerCase().includes('disabled')) {
+      if (
+        status === 401 ||
+        status === 403 ||
+        msg.includes('401') ||
+        msg.includes('403') ||
+        msg.toLowerCase().includes('disabled') ||
+        msg.toLowerCase().includes('revoked')
+      ) {
         setInMemoryPortalToken(null, null);
         setSession(null);
       }
     }
-  }, [firebaseUser]);
+  }, []);
 
   const loadSession = useCallback(async () => {
+    if (authLoading) return;
     setCheckingSession(true);
     try {
       const headers: Record<string, string> = {};
       const token = getInMemoryPortalToken();
       if (token) headers.Authorization = `Bearer ${token}`;
+      const activeUser = firebaseUserRef.current;
+      if (activeUser) {
+        try {
+          const idToken = await activeUser.getIdToken();
+          if (idToken) headers['X-Firebase-ID-Token'] = idToken;
+        } catch {
+          // Proceed without live token; backend will reject unverified admin session
+        }
+      }
 
       const resp = await fetch('/api/auth/session', {
         headers,
@@ -417,18 +438,22 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
           expiresAt: data.expiresAt,
         });
       } else {
+        setInMemoryPortalToken(null, null);
         setSession(null);
       }
     } catch {
+      setInMemoryPortalToken(null, null);
       setSession(null);
     } finally {
       setCheckingSession(false);
     }
-  }, []);
+  }, [authLoading]);
 
   useEffect(() => {
-    void loadSession();
-  }, [loadSession]);
+    if (!authLoading) {
+      void loadSession();
+    }
+  }, [authLoading, loadSession]);
 
   const loadData = useCallback(async () => {
     if (!session || session.role !== 'admin') return;

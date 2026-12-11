@@ -27,6 +27,7 @@ import {
   OperationType,
 } from './config';
 import { claimInitialSuperAdminAtomic, getInitialSetupLockStatus } from './services';
+import { setFirebaseIdTokenProvider } from '../utils/portalApi';
 import type { UserRole } from '../types/nss';
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes inactivity timeout
@@ -162,7 +163,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
         } catch {
-          // Denied or unprivileged unverified user falls through to locked zero-privilege state
+          // Denied or unprivileged unverified user falls through to forced sign-out below
+        }
+        // Only hold signed-in unverified session cleanly if this is an internal Admin alias whose access was revoked/deleted
+        const emailLower = (firebaseUser.email || '').toLowerCase();
+        if (emailLower.endsWith('@admins.nssgecgodda.internal')) {
+          await signOut(auth).catch(() => undefined);
+          setUser(null);
+          setRole(null);
+          setCustomClaimsRole(null);
+          setSessionNotice('This Admin credential is disabled or deleted and has been signed out.');
+          return;
         }
         setRole(null);
         setCustomClaimsRole(null);
@@ -245,10 +256,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    setFirebaseIdTokenProvider(async () => {
+      if (!auth.currentUser) return null;
+      return auth.currentUser.getIdToken();
+    });
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       void resolveUserSession(firebaseUser);
     });
-    return () => unsubscribe();
+    return () => {
+      setFirebaseIdTokenProvider(null);
+      unsubscribe();
+    };
   }, [resolveUserSession]);
 
   // Idle session inactivity guard for signed-in portals
